@@ -1,0 +1,293 @@
+<title>Mapa do Painel Anual</title>
+<style>
+  :root{
+    --paper:#EDF1F8; --panel:#FFFFFF; --panel2:#F5F8FC;
+    --ink:#0E2246; --muted:#5A6B87; --line:#DBE3F0;
+    --navy:#12294F; --navy2:#0A1832; --gold:#B98900; --goldfill:#FFC000;
+    --cyan:#1663B0; --cyanbg:#E6F0FB;
+    --green:#0F7A4F; --greenbg:#E4F4EC;
+    --violet:#5B3FB0; --violetbg:#EDE9FA;
+    --amber:#9A6410; --amberbg:#FBF0DE;
+    --slate:#3B4E6E; --slatebg:#EAEFF6;
+    --shadow:0 1px 2px rgba(14,34,70,.05),0 10px 26px -14px rgba(14,34,70,.30);
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --paper:#091323; --panel:#111F38; --panel2:#0C1A31;
+      --ink:#E9EFFA; --muted:#93A6C6; --line:#23375C;
+      --navy:#14294F; --navy2:#0A1832; --gold:#FFCE23; --goldfill:#FFC000;
+      --cyan:#6FC0F5; --cyanbg:#12294d; --green:#4CC489; --greenbg:#123326;
+      --violet:#B7A6F0; --violetbg:#241a44; --amber:#E7B15E; --amberbg:#332711;
+      --slate:#A9BBD8; --slatebg:#1a2942;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -16px rgba(0,0,0,.7);
+    }
+  }
+  :root[data-theme="dark"]{
+    --paper:#091323; --panel:#111F38; --panel2:#0C1A31;
+    --ink:#E9EFFA; --muted:#93A6C6; --line:#23375C;
+    --navy:#14294F; --navy2:#0A1832; --gold:#FFCE23; --goldfill:#FFC000;
+    --cyan:#6FC0F5; --cyanbg:#12294d; --green:#4CC489; --greenbg:#123326;
+    --violet:#B7A6F0; --violetbg:#241a44; --amber:#E7B15E; --amberbg:#332711;
+    --slate:#A9BBD8; --slatebg:#1a2942;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -16px rgba(0,0,0,.7);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);line-height:1.5;
+    font-size:15.5px;-webkit-font-smoothing:antialiased;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .wrap{max-width:900px;margin:0 auto;padding:0 20px 72px}
+  .hero{background:linear-gradient(150deg,#12294F 0%,#1C3D74 52%,#0A1832 100%);color:#fff;
+    border-radius:0 0 22px 22px;padding:30px clamp(20px,5vw,44px) 34px;position:relative;overflow:hidden}
+  .hero .top{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+  .hero .logo{width:56px;height:auto;flex:0 0 auto;filter:drop-shadow(0 6px 14px rgba(31,153,214,.4))}
+  .hero .brand b{display:block;font-size:15px;font-weight:800;letter-spacing:.4px}
+  .hero .brand span{display:block;font-size:11.5px;color:#9DB6DC;letter-spacing:.6px;text-transform:uppercase;margin-top:1px}
+  .hero .eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.22em;text-transform:uppercase;color:var(--goldfill);font-weight:600}
+  .hero h1{font-size:clamp(26px,4.6vw,38px);line-height:1.08;letter-spacing:-.01em;font-weight:800;margin:8px 0 10px;text-wrap:balance}
+  .hero p{margin:0;color:#C7D6EE;max-width:62ch;font-size:15px}
+  /* toggle */
+  .toggle{display:flex;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:5px;max-width:440px;margin:-20px auto 0;position:relative;z-index:3;box-shadow:var(--shadow)}
+  .toggle button{flex:1;border:none;background:transparent;color:var(--muted);font-family:var(--sans);
+    font-weight:700;font-size:14.5px;padding:11px 8px;border-radius:9px;cursor:pointer;transition:.15s}
+  .toggle button:hover{color:var(--ink)}
+  .toggle button.active{background:var(--navy);color:#fff;box-shadow:0 4px 12px -4px rgba(14,34,70,.5)}
+  .toggle button:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+  .regime{display:none}
+  .regime.active{display:block}
+  .rlead{display:flex;align-items:center;gap:10px;margin:26px 0 4px}
+  .rlead .badge{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    padding:4px 11px;border-radius:7px;background:var(--navy);color:#fff}
+  .rlead small{color:var(--muted);font-size:13px}
+  section{margin-top:30px}
+  .sechead{display:flex;align-items:baseline;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+  .sechead h2{font-size:19px;font-weight:800;letter-spacing:-.01em;margin:0;color:var(--ink)}
+  .sechead p{margin:0;color:var(--muted);font-size:13.5px}
+  .sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .src{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
+  .src .tag{display:inline-flex;align-items:center;font-family:var(--mono);font-size:11px;font-weight:700;
+    padding:3px 9px;border-radius:6px;letter-spacing:.03em;text-transform:uppercase;margin-bottom:9px}
+  .src h3{margin:0 0 4px;font-size:15px;font-weight:800}
+  .src p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}
+  .t-cyan{background:var(--cyanbg);color:var(--cyan)} .t-gold{background:var(--amberbg);color:var(--amber)}
+  .t-green{background:var(--greenbg);color:var(--green)} .t-violet{background:var(--violetbg);color:var(--violet)}
+  .t-slate{background:var(--slatebg);color:var(--slate)}
+  .tablecard{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(--shadow)}
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px;min-width:640px}
+  thead th{background:var(--navy);color:#fff;text-align:left;font-weight:700;font-size:11.5px;
+    letter-spacing:.06em;text-transform:uppercase;padding:11px 16px}
+  tbody td{padding:12px 16px;border-top:1px solid var(--line);vertical-align:top}
+  tbody tr:nth-child(even){background:var(--panel2)}
+  td.campo{font-weight:800;color:var(--ink);white-space:nowrap}
+  .chip{display:inline-block;font-family:var(--mono);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:5px;white-space:nowrap;letter-spacing:.02em}
+  td.regra{color:var(--ink)} td.regra b{color:var(--ink)}
+  .op{font-family:var(--mono);font-weight:700;padding:0 2px}
+  .op.plus{color:var(--green)} .op.minus{color:#C0392B} .op.eq{color:var(--cyan)}
+  :root[data-theme="dark"] .op.minus{color:#F09090}
+  @media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .op.minus{color:#F09090}}
+  tr.calc td{background:color-mix(in srgb,var(--goldfill) 12%,var(--panel))}
+  tr.calc:nth-child(even) td{background:color-mix(in srgb,var(--goldfill) 12%,var(--panel2))}
+  .mono{font-family:var(--mono)}
+  .notes{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--goldfill);
+    border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+  .notes ul{margin:6px 0 0;padding-left:20px} .notes li{margin:6px 0;color:var(--muted);font-size:13.5px}
+  .notes li b{color:var(--ink)}
+  .foot{margin-top:34px;text-align:center;color:var(--muted);font-size:12px;font-family:var(--mono);letter-spacing:.04em}
+  @media (max-width:560px){ table{min-width:560px} }
+  @media print{ .toggle{display:none} .regime{display:block!important} .regime+.regime{page-break-before:always} }
+</style>
+
+<header class="hero">
+  <div class="top">
+    <svg class="logo" viewBox="0 0 156 116" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="lgT" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3BB4E8"/><stop offset="1" stop-color="#1F99D6"/></linearGradient>
+        <linearGradient id="lgB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2478C2"/><stop offset="1" stop-color="#134F86"/></linearGradient>
+        <clipPath id="clT"><rect x="0" y="0" width="156" height="58"/></clipPath>
+        <clipPath id="clB"><rect x="0" y="58" width="156" height="58"/></clipPath>
+      </defs>
+      <g clip-path="url(#clT)"><path d="M44,10 L10,58 L44,106 L44,86 L30,58 L44,30 Z M44,10 L110,10 L123,30 L44,30 Z M46,46 L134,46 L142,58 L134,70 L46,70 Z M44,86 L123,86 L110,106 L44,106 Z" fill="url(#lgT)"/></g>
+      <g clip-path="url(#clB)"><path d="M44,10 L10,58 L44,106 L44,86 L30,58 L44,30 Z M44,10 L110,10 L123,30 L44,30 Z M46,46 L134,46 L142,58 L134,70 L46,70 Z M44,86 L123,86 L110,106 L44,106 Z" fill="url(#lgB)"/></g>
+    </svg>
+    <div class="brand"><b>Conceito Assessoria e Negócios</b><span>Diagnóstico · Painel Anual</span></div>
+  </div>
+  <div class="eyebrow">Guia da equipe</div>
+  <h1>Mapa de preenchimento do Painel Anual</h1>
+  <p>De onde vem cada campo: o relatório de origem, os campos usados e a regra de soma ou subtração — em linguagem simples. Escolha o regime abaixo.</p>
+</header>
+
+<div class="wrap">
+  <div class="toggle" role="tablist">
+    <button role="tab" data-r="simples" class="active" onclick="showRegime('simples')">Simples Nacional</button>
+    <button role="tab" data-r="demais" onclick="showRegime('demais')">Demais Regimes</button>
+  </div>
+
+  <!-- ===================== SIMPLES NACIONAL ===================== -->
+  <div class="regime active" id="simples">
+    <div class="rlead"><span class="badge">Simples Nacional</span><small>Empresas optantes pelo Simples</small></div>
+
+    <section>
+      <div class="sechead"><h2>Relatórios de origem</h2></div>
+      <div class="sources">
+        <div class="src"><span class="tag t-cyan">PGDAS-D</span><h3>PGDAS-D / Recibo do DAS</h3><p>Extrato do Simples, Declaratório ou Recibo do DAS. Traz a receita do período, o valor do DAS, o RBT12 e a alíquota.</p></div>
+        <div class="src"><span class="tag t-slate">Domínio</span><h3>Relatório Simples (Domínio)</h3><p>Alternativa ao PGDAS-D: traz a alíquota e o "Simples Nacional a recolher".</p></div>
+        <div class="src"><span class="tag t-violet">Comparativo</span><h3>Comparativo de Entradas e Saídas</h3><p>Traz as compras (entradas) e as vendas (saídas) do mês.</p></div>
+        <div class="src"><span class="tag t-green">Folha</span><h3>Relatório de Folha</h3><p>Extrato Mensal (Domínio) ou Folha (Contimatic): FOPAG, FGTS, pró-labore, INSS e IRRF.</p></div>
+        <div class="src"><span class="tag t-gold">Manual / Cadastro</span><h3>Lançamento manual</h3><p>Aluguel, outras despesas, distribuição de lucros e a meta de compras (Cadastro, padrão 50%).</p></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>DRE Mensal / Resultado</h2><p>Receita, custos, despesas e lucro do mês</p></div>
+      <div class="tablecard"><div class="scroll"><table>
+        <thead><tr><th>Campo</th><th>De onde vem</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr><td class="campo">RECEITAS</td><td><span class="chip t-cyan">PGDAS-D</span></td>
+            <td class="regra">Receita bruta do mês (competência). Também pode vir das saídas do Comparativo, ou manual.</td></tr>
+          <tr><td class="campo">COMPRAS</td><td><span class="chip t-violet">Comparativo</span></td>
+            <td class="regra">Total de entradas (compras do mês)</td></tr>
+          <tr><td class="campo">SIMPLES (DAS)</td><td><span class="chip t-cyan">PGDAS-D</span> <span class="chip t-slate">Domínio</span></td>
+            <td class="regra">Valor do DAS a recolher no mês</td></tr>
+          <tr><td class="campo">FOPAG · FGTS<br>PRÓ-LABORE<br>INSS · IRRF</td><td><span class="chip t-green">Folha</span></td>
+            <td class="regra">Cada verba vem direto do relatório de folha do mês</td></tr>
+          <tr><td class="campo">ALUGUEL<br>OUTRAS DESPESAS<br>DISTRIB. DE LUCROS</td><td><span class="chip t-gold">Manual</span></td>
+            <td class="regra">Digitados no lançamento do mês</td></tr>
+          <tr class="calc"><td class="campo">TOTAL DESPESAS</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra">Compras <span class="op plus">+</span> Folha (FOPAG+FGTS+Pró-labore+INSS+IRRF) <span class="op plus">+</span> Simples (DAS) <span class="op plus">+</span> Aluguel <span class="op plus">+</span> Outras Despesas <span class="op plus">+</span> Distribuição de Lucros</td></tr>
+          <tr class="calc"><td class="campo">LUCRO /<br>PREJUÍZO</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>Receitas</b> <span class="op minus">−</span> <b>Total Despesas</b></td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Indicadores do diagnóstico</h2><p>Alíquota, meta de compras e recomendação</p></div>
+      <div class="tablecard"><div class="scroll"><table>
+        <thead><tr><th>Campo</th><th>De onde vem</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr class="calc"><td class="campo">ALÍQUOTA DO SIMPLES (%)</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>Simples (DAS)</b> <span class="op">÷</span> <b>Receitas</b>. Acima de ~33% o app marca ⚠️ (conferir receita/DAS).</td></tr>
+          <tr class="calc"><td class="campo">% COMPRAS S/ RECEITA</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>Compras</b> <span class="op">÷</span> <b>Receitas</b></td></tr>
+          <tr><td class="campo">META DE COMPRAS</td><td><span class="chip t-slate">Cadastro</span></td>
+            <td class="regra">% meta cadastrado na empresa (padrão 50%)</td></tr>
+          <tr class="calc"><td class="campo">DIFERENÇA (R$)</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra">(Receitas <span class="op">×</span> Meta) <span class="op minus">−</span> Compras</td></tr>
+          <tr class="calc"><td class="campo">RECOMENDAÇÃO</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>COMPRAR</b> se a diferença for positiva; senão <b>VENDER</b></td></tr>
+          <tr class="calc"><td class="campo">ANÁLISE</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>LUCRO FISCAL</b> se o lucro for positivo; senão <b>PREJUÍZO FISCAL</b></td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Observações — Simples</h2></div>
+      <div class="notes"><ul>
+        <li>A <b>alíquota</b> mostrada é a efetiva do próprio DAS (Simples ÷ Receita) — não é a alíquota nominal da tabela.</li>
+        <li>A <b>recomendação COMPRAR/VENDER</b> compara as compras com a meta (padrão 50% da receita) — orienta o planejamento do volume de compras.</li>
+        <li><b>RBT12</b> e alíquota nominal vêm do PGDAS-D e servem para conferir o DAS.</li>
+      </ul></div>
+    </section>
+  </div>
+
+  <!-- ===================== DEMAIS REGIMES ===================== -->
+  <div class="regime" id="demais">
+    <div class="rlead"><span class="badge">Demais Regimes</span><small>Lucro Real e Lucro Presumido</small></div>
+
+    <section>
+      <div class="sechead"><h2>Relatórios de origem</h2></div>
+      <div class="sources">
+        <div class="src"><span class="tag t-cyan">Resumo Acumulador</span><h3>Resumo por Acumulador</h3><p>Relatório do sistema fiscal: entradas × saídas por acumulador (CFOP). Traz Receita, Compras, Fretes, Serviços tomados e os créditos/débitos de ICMS.</p></div>
+        <div class="src"><span class="tag t-gold">EFD PIS/COFINS</span><h3>Demonstrativo EFD PIS/COFINS</h3><p>Da EFD-Contribuições. Traz os créditos de PIS e de COFINS a transportar.</p></div>
+        <div class="src"><span class="tag t-green">Folha</span><h3>Relatório de Folha</h3><p>Extrato Mensal (Domínio) ou Folha (Contimatic): FOPAG, FGTS, pró-labore e INSS.</p></div>
+        <div class="src"><span class="tag t-violet">Carga Trib.</span><h3>Carga tributária informada</h3><p>O % de carga tributária lançado no mês, distribuído entre os impostos pelas alíquotas cadastradas.</p></div>
+        <div class="src"><span class="tag t-slate">Cadastro</span><h3>Cadastro da empresa</h3><p>Saldo credor de ICMS de implantação e a competência inicial (usados só na 1ª apuração).</p></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>DRE / Resultado</h2><p>Receita, custos, despesas e lucro do mês</p></div>
+      <div class="tablecard"><div class="scroll"><table>
+        <thead><tr><th>Campo</th><th>De onde vem</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr><td class="campo">RECEITA</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">Vendas <span class="mono">(saídas CFOP 51xx/61xx)</span> <span class="op minus">−</span> Devoluções de venda <span class="mono">(entradas)</span></td></tr>
+          <tr><td class="campo">COMPRAS</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">Compras <span class="mono">(entradas p/ revenda/industrialização)</span> <span class="op minus">−</span> Devoluções de compra <span class="mono">(saídas)</span></td></tr>
+          <tr><td class="campo">ISS · ICMS · IPI<br>COFINS · PIS<br>CSLL · IRPJ</td><td><span class="chip t-violet">Carga Trib.</span></td>
+            <td class="regra">(% carga tributária <span class="op">×</span> Receita), rateado entre os 7 impostos pelas alíquotas cadastradas. <b>Pode ser digitado manualmente.</b></td></tr>
+          <tr class="calc"><td class="campo">TOTAL IMPOSTOS</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra">Soma dos 7 impostos <span class="mono">(ISS + ICMS + IPI + COFINS + PIS + CSLL + IRPJ)</span></td></tr>
+          <tr><td class="campo">FOLHA</td><td><span class="chip t-green">Folha</span></td>
+            <td class="regra">FOPAG <span class="op plus">+</span> FGTS <span class="op plus">+</span> Pró-labore <span class="op plus">+</span> INSS patronal</td></tr>
+          <tr><td class="campo">OUTRAS<br>DESPESAS 2</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">Fretes / transporte tomado — aquisição de serviço de transporte <span class="mono">(entradas CFOP 1351–1356 no estado · 2351–2356 interestadual · 3351–3356 exterior)</span></td></tr>
+          <tr><td class="campo">OUTRAS<br>DESPESAS 3</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">Serviços tomados <span class="mono">(entradas com código de serviço da LC)</span></td></tr>
+          <tr class="calc"><td class="campo">TOTAL DESPESAS</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra">Compras <span class="op plus">+</span> Total Impostos <span class="op plus">+</span> Folha <span class="op plus">+</span> Aluguel <span class="op plus">+</span> Distribuição <span class="op plus">+</span> Outras Despesas 2 <span class="op plus">+</span> Outras Despesas 3</td></tr>
+          <tr class="calc"><td class="campo">LUCRO /<br>PREJUÍZO</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>Receita</b> <span class="op minus">−</span> <b>Total Despesas</b></td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Apuração de ICMS</h2><p>Saldo credor a transportar</p></div>
+      <div class="tablecard"><div class="scroll"><table>
+        <thead><tr><th>Campo</th><th>De onde vem</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr><td class="campo">SALDO CREDOR<br>MÊS ANTERIOR</td><td><span class="chip t-slate">Apuração ant.</span></td>
+            <td class="regra">= <b>ICMS a Transportar</b> do mês anterior. Só aparece quando o mês anterior está <b>FECHADO</b> (projeta 1 mês). Na 1ª apuração, usa o saldo de <b>implantação</b> do Cadastro.</td></tr>
+          <tr><td class="campo">CRÉDITO DE<br>ICMS DO MÊS</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">ICMS destacado nas <b>entradas de compras</b> (operacional)</td></tr>
+          <tr><td class="campo">CRÉDITO DE ICMS<br>REM./DEVOL.</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">ICMS das entradas de <b>remessas/retornos + devoluções de venda</b></td></tr>
+          <tr><td class="campo">(−) DÉBITO DE<br>ICMS DO MÊS</td><td><span class="chip t-cyan">Resumo Acumulador</span></td>
+            <td class="regra">ICMS destacado em <b>todas as saídas</b> (vendas + remessas/outras)</td></tr>
+          <tr class="calc"><td class="campo">ICMS A<br>TRANSPORTAR</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra">Saldo credor mês anterior <span class="op plus">+</span> Créditos de ICMS (do mês + rem./devol.) <span class="op minus">−</span> Débito de ICMS do mês. Só aparece quando há <b>apuração no mês</b>.</td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Créditos PIS / COFINS</h2></div>
+      <div class="tablecard"><div class="scroll"><table>
+        <thead><tr><th>Campo</th><th>De onde vem</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr><td class="campo">CRÉDITO DE PIS</td><td><span class="chip t-gold">EFD PIS/COFINS</span></td>
+            <td class="regra">"Total do Crédito para o Período Seguinte" — parte do <b>PIS</b></td></tr>
+          <tr><td class="campo">CRÉDITO DE COFINS</td><td><span class="chip t-gold">EFD PIS/COFINS</span></td>
+            <td class="regra">"Total do Crédito para o Período Seguinte" — parte do <b>COFINS</b></td></tr>
+          <tr class="calc"><td class="campo">CBS A<br>TRANSPORTAR</td><td><span class="chip t-gold">Cálculo</span></td>
+            <td class="regra"><b>Crédito de PIS</b> <span class="op plus">+</span> <b>Crédito de COFINS</b></td></tr>
+        </tbody>
+      </table></div></div>
+    </section>
+
+    <section>
+      <div class="sechead"><h2>Observações — Demais Regimes</h2></div>
+      <div class="notes"><ul>
+        <li><b>Remessas e retornos são excluídos</b> da Receita e das Compras (ex.: remessa/retorno de industrialização, "outra entrada/saída de mercadoria"). Entram apenas na apuração do ICMS, quando têm imposto destacado.</li>
+        <li><b>Os 7 impostos (ISS a IRPJ) são estimativa por carga tributária</b> — servem ao diagnóstico. Já os <b>créditos e o débito de ICMS</b> e os <b>créditos de PIS/COFINS</b> vêm dos valores reais dos relatórios.</li>
+        <li>Existem campos manuais de <b>Outros Créditos</b> e <b>Outros Débitos de ICMS</b> para valores que não estão no Resumo por Acumulador — entram na soma dos créditos e do débito.</li>
+        <li><b>Matriz e filiais</b> do mesmo grupo (mesma raiz de CNPJ) são <b>somadas</b> ao importar; CNPJ de raiz diferente é bloqueado.</li>
+        <li>O <b>saldo credor de ICMS só passa de um mês para o outro quando o mês é fechado</b>.</li>
+      </ul></div>
+    </section>
+  </div>
+
+  <div class="foot">Conceito Assessoria e Negócios · Diagnóstico Conceito · uso interno da equipe</div>
+</div>
+
+<script>
+  function showRegime(id){
+    document.querySelectorAll('.regime').forEach(function(r){ r.classList.toggle('active', r.id===id); });
+    document.querySelectorAll('.toggle button').forEach(function(b){ b.classList.toggle('active', b.dataset.r===id); });
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+</script>
