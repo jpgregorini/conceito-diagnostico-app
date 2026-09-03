@@ -1,0 +1,186 @@
+# 10 — Débitos Conhecidos
+
+**Estimativa:** 2-3h (redação) · **Depende de:** 01
+
+> **Este documento é um entregável para o cliente.** Lista o que foi encontrado na auditoria e **não** será corrigido neste projeto, com impacto e custo estimado de correção. A decisão de contratar cada item é do contador.
+
+Nada aqui é bloqueador para colocar o sistema no ar. São coisas que já existem hoje, na versão que roda na máquina dele.
+
+---
+
+## 1. Números e regras contábeis
+
+### 1.1 — Painel Anual de Demais Regimes não fecha a conta `[R1]`
+
+**O que acontece.** No Painel Anual de Lucro Real/Presumido, o TOTAL DESPESAS inclui **aluguel** e **distribuição de lucros**, mas essas duas contas **não aparecem como linha** na tela. As linhas visíveis são: receita, compras, os 7 impostos, total de impostos, folha, outras despesas 2 e 3, total despesas, lucro.
+
+Quem somar as linhas exibidas vai encontrar um valor menor que o TOTAL DESPESAS, sem explicação visível.
+
+**Onde.** O cálculo agrupa as quatro contas (`aluguel`, `distribuição`, `outras despesas 2`, `outras despesas 3`) num item único que entra no total, mas o painel só exibe as duas últimas.
+
+**Por que não corrigimos.** Existem duas correções possíveis e elas dão resultados diferentes: exibir as duas linhas que faltam (o total continua igual) ou tirá-las do total (o lucro muda). **É decisão contábil, não técnica.** O próprio documento "Mapa Painel Anual" do escritório define o TOTAL DESPESAS incluindo aluguel e distribuição — o que sugere que a correção certa é exibir as linhas, mas isso precisa ser confirmado por quem responde pelo número.
+
+**Impacto.** Alto na confiança. É o tipo de diferença que o cliente final do escritório encontra.
+
+**Custo estimado.** 2-3h, uma vez definida a regra.
+
+---
+
+### 1.2 — Conversão de valores colados de planilha `[R3]`
+
+**O que acontece.** A função que converte texto em número remove **todos** os pontos, porque no formato brasileiro o ponto é separador de milhar. Isso está correto para `1.234,56`.
+
+Mas quando alguém cola um valor no formato americano — `1234.56`, comum ao copiar de planilha ou sistema estrangeiro — o resultado vira **123456**. Erro de cem vezes, sem nenhum aviso.
+
+**Por que não corrigimos.** Corrigir o caso americano sem quebrar o brasileiro exige testar a mudança contra os PDFs reais do escritório, porque essa mesma função converte **todos os valores extraídos de todos os relatórios**. Sem esse teste, o risco de introduzir erro silencioso é maior que o benefício.
+
+**Impacto.** Médio. Depende de o time colar valores de fontes externas.
+
+**Custo estimado.** 3-4h, incluindo a regressão com os PDFs do escritório.
+
+---
+
+### 1.3 — Campos sem regra documentada
+
+Aparecem no formulário do Simples e no Histórico, mas o "Mapa Painel Anual" não diz de onde vêm nem como se relacionam com a receita:
+
+`receitas de cartão`, `receitas de notas de saída`, `receita com Pix`, `compras fora do estado`, `DIFAL pago`, `plataforma de venda`, `valor declarado`, `RBT12 proporcional`.
+
+Há ainda uma regra invisível: ao importar um documento, o **valor declarado é preenchido automaticamente com a receita**. Isso não está em lugar nenhum da documentação.
+
+**Recomendação.** Documentar no Mapa. Custo: 1-2h com o contador.
+
+---
+
+### 1.4 — RBT12 e alíquota nominal são guardados mas não conferem nada
+
+O Mapa diz que servem "para conferir o DAS". O sistema apenas armazena os valores; nenhuma validação cruza RBT12, alíquota nominal e o DAS lançado.
+
+O alerta de alíquota efetiva acima de ~33% é apenas visual: não impede fechar a competência nem fica registrado.
+
+**Custo estimado.** 4-6h para transformar em validação de verdade.
+
+---
+
+### 1.5 — Matriz e filial
+
+O sistema **soma** matriz e filiais da mesma raiz de CNPJ ao importar, e bloqueia importar CNPJ de raiz diferente. Mas não existe modelagem de grupo: nenhum vínculo matriz-filial, nenhuma raiz de CNPJ armazenada. A soma é efeito colateral de importar tudo na mesma empresa.
+
+Funciona hoje. Vira problema no dia em que o escritório precisar de relatório separado por filial.
+
+**Custo estimado.** 8-12h.
+
+---
+
+### 1.6 — Campos mortos
+
+`quantFuncionarios` é criado em todo lançamento e nunca lido. Os parsers gravam `vendasReceita` e `devolucao`, que nenhum cálculo usa. Sobra também código sem uso (`showRawCad`, `irParaEditar`, e uma função que ignora o próprio argumento).
+
+**Impacto.** Nenhum no resultado. Confunde quem for mexer depois.
+
+**Custo estimado.** 1-2h.
+
+---
+
+## 2. Segurança e privacidade
+
+### 2.1 — Consulta de CNPJ contradiz o que a tela diz
+
+A tela de importação de PDF informa que "tudo roda no navegador, nada é enviado à internet". Verdade para os PDFs. **Não é verdade para a consulta de CNPJ**: o número consultado é enviado para dois serviços de terceiros (BrasilAPI e ReceitaWS).
+
+Além disso, a resposta desses serviços é gravada no cadastro **sem nenhuma validação**, e um deles pode inclusive alterar o status "ativo" da empresa no sistema do escritório.
+
+**Recomendação.** Corrigir o texto da tela e validar a resposta antes de gravar. Custo: 3-4h.
+
+### 2.2 — Consulta de CNPJ com vários usuários
+
+As APIs gratuitas de CNPJ aplicam limite de requisições por origem. Com 15 pessoas atrás do mesmo IP do escritório, é esperado que as consultas comecem a falhar em horário de pico.
+
+Agravante: quando isso acontecer, a mensagem exibida será *"sem internet ou rede do escritório bloqueando"* — que aponta para o problema errado e vai gerar chamado.
+
+**Recomendação.** Cache de consultas já feitas, tempo limite e mensagem específica para limite excedido. Custo: 3-4h.
+
+### 2.3 — Política de segurança de conteúdo (CSP) `[dívida técnica]`
+
+Uma CSP estrita é a proteção padrão contra execução de código injetado. O app tem cerca de 47 comandos escritos direto dentro do HTML, e aplicar CSP exigiria reescrever a camada de eventos inteira.
+
+**Contexto.** A fase 02 deste projeto já removeu os pontos onde dado do usuário entrava nesses comandos — que eram os perigosos. O que resta é questão de arquitetura, não brecha aberta.
+
+**Custo estimado.** 10-14h.
+
+### 2.4 — Backup exportado é texto puro
+
+O arquivo `.json` do botão Backup contém tudo em claro: CPF de sócios, faturamento, distribuição de lucros, saldos bancários e observações. O README original recomenda guardá-lo em pasta compartilhada do OneDrive ou Drive.
+
+**Recomendação.** Ou cifrar o backup com senha, ou orientar formalmente onde ele pode e não pode ser guardado. Custo: 2-3h para cifrar; zero para orientar.
+
+### 2.5 — Impressão do DRE
+
+A função de impressão monta uma janela nova concatenando o conteúdo da tela. Em janela nova, conteúdo que estava inerte passa a poder executar. Não é porta de entrada — é ampliação de qualquer problema que chegue à tela.
+
+Baixa prioridade depois da fase 02. **Custo estimado.** 2h.
+
+---
+
+## 3. Manutenção
+
+### 3.1 — Monolito residual
+
+Este projeto extrai apenas as camadas de autenticação e dados. O restante — cálculos, telas e parsers de PDF — continua num arquivo único de ~138KB com 175 funções.
+
+Foi decisão consciente: modularizar tudo de uma vez produziria um diff impossível de revisar, sem suíte de testes para proteger.
+
+**Custo estimado de concluir.** 20-30h, e só faz sentido depois de haver testes cobrindo os cálculos.
+
+### 3.2 — Variável sombreada
+
+Dentro da função que calcula o saldo de ICMS existe uma variável local chamada `db`, mesmo nome da variável global que guarda o banco inteiro. Funciona hoje por acaso: a função não usa a global depois desse ponto. Qualquer alteração futura ali dentro quebra em silêncio.
+
+O lint configurado na fase 01 sinaliza isso. **Custo estimado.** 15 min.
+
+### 3.3 — Parsers de PDF sem rede de proteção
+
+São a maior fonte de valor do sistema e a mais frágil. Classificam por padrão de CFOP e reconstroem linhas por coordenada, com tolerância fixa. Uma mudança de layout no Domínio ou Contimatic **não gera erro** — gera número errado.
+
+Não há teste automatizado cobrindo nenhum deles.
+
+**Recomendação.** Montar um conjunto de PDFs de referência do escritório e uma suíte que compare os valores extraídos a cada alteração. É o investimento de maior retorno da lista.
+
+**Custo estimado.** 8-12h, exige 8-12 PDFs reais.
+
+### 3.4 — Leitura de PDF trava a interface
+
+A biblioteca de PDF roda na thread principal. Em arquivos grandes, a tela congela até terminar.
+
+**Custo estimado.** 3-4h.
+
+### 3.5 — Duplicidade de cadastro
+
+Não há impedimento a cadastrar duas empresas com o mesmo CNPJ ou o mesmo código. Um filtro de tela é compartilhado entre duas telas diferentes, o que faz o filtro "vazar" de uma para a outra.
+
+**Custo estimado.** 2-3h. Antes de impedir duplicidade, é preciso conferir se a base atual já tem casos.
+
+---
+
+## Resumo
+
+| Item | Impacto | Custo |
+|---|---|---|
+| 1.1 Painel Anual não fecha a conta | Alto | 2-3h |
+| 3.3 Parsers sem teste de regressão | Alto | 8-12h |
+| 2.1 Consulta de CNPJ sem validação | Médio | 3-4h |
+| 2.2 Limite de consulta com 15 usuários | Médio | 3-4h |
+| 1.2 Conversão de valor de planilha | Médio | 3-4h |
+| 1.4 RBT12 não confere o DAS | Médio | 4-6h |
+| 2.4 Backup em texto puro | Médio | 0-3h |
+| 2.3 CSP | Médio | 10-14h |
+| 1.5 Matriz e filial | Baixo hoje | 8-12h |
+| 3.1 Monolito residual | Baixo | 20-30h |
+| 3.4 Interface trava no PDF | Baixo | 3-4h |
+| 1.3 Campos sem documentação | Baixo | 1-2h |
+| 3.5 Duplicidade de cadastro | Baixo | 2-3h |
+| 1.6 Campos mortos | Baixo | 1-2h |
+| 2.5 Impressão do DRE | Baixo | 2h |
+| 3.2 Variável sombreada | Baixo | 15min |
+
+**Se contratar só três:** 1.1 (o número que não fecha), 3.3 (a rede de proteção dos parsers) e 2.2 (o que vai gerar chamado assim que 15 pessoas usarem ao mesmo tempo).

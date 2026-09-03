@@ -1,76 +1,78 @@
-# Diagnóstico Conceito — App com controle de acesso
+# Diagnóstico Conceito
 
-Pasta pronta para compartilhar com a equipe. Contém:
+Sistema de diagnóstico contábil e fiscal do escritório **Conceito Assessoria e Negócios**.
 
-| Arquivo | O que é |
-|---|---|
-| **Diagnostico Conceito.html** | O aplicativo (abre no navegador). Já tem **login e papéis**. |
-| **supabase-schema.sql** | Script do banco de dados (rodar no Supabase). |
-| **README.md** | Este guia. |
+Este repositório contém o trabalho de transformar o app entregue pelo cliente — um HTML único que roda na máquina dele, sem login e sem servidor — em sistema web para 10-15 pessoas do escritório, com autenticação e dados centralizados.
 
 ---
 
-## 1. Usar agora (modo local — sem Supabase)
+## Comece por aqui
 
-1. Dê **duplo clique** em `Diagnostico Conceito.html`.
-2. No **primeiro acesso**, a tela pede para **criar o usuário administrador** (nome, e-mail e senha).
-3. Depois é só **entrar** com e-mail e senha.
-
-No modo local, os dados e os usuários ficam **neste computador** (no navegador). Use **Backup** (barra lateral) para gerar um arquivo `.json` e guardar numa pasta compartilhada (OneDrive/Drive); em outra máquina use **Restaurar**.
-
-> Segurança: o modo local é adequado para um computador do escritório. Para acesso de **vários usuários com dados centralizados e login de verdade**, conecte o Supabase (passo 3).
+**[`docs/00-VISAO-GERAL.md`](docs/00-VISAO-GERAL.md)** — contexto, achados da auditoria, decisões e índice das fases.
 
 ---
 
-## 2. Papéis (autorização)
+## Estrutura
 
-| Papel | O que pode fazer |
-|---|---|
-| **Administrador** | Tudo + **gerenciar usuários** (menu Administração › Usuários). |
-| **Analista** | **Acesso liberado a tudo** — Cadastros, Diagnósticos, Gestão de Fechamento, lançar e fechar o mês. (Não gerencia usuários.) |
-
-> Regras de restrição mais finas (ex.: analista ver só as empresas onde é responsável) podem ser adicionadas depois — é só pedir.
-
----
-
-## 3. Conectar o Supabase (quando quiser dados centralizados)
-
-### 3.1 Criar o projeto e rodar o SQL
-1. Crie uma conta em **https://supabase.com** e um projeto novo.
-2. No menu **SQL Editor**, cole todo o conteúdo de **`supabase-schema.sql`** e clique em **Run**.
-   - Isso cria as tabelas `profiles`, `empresas`, `lancamentos`, `fechamento_log`, as regras de segurança (RLS) por papel e o gatilho que cria o perfil no cadastro.
-
-### 3.2 Pegar as chaves
-Em **Project Settings › API**, copie:
-- **Project URL** (ex.: `https://xxxxxxxx.supabase.co`)
-- **anon public key** (uma chave longa)
-
-### 3.3 Ligar no app
-Abra o `Diagnostico Conceito.html` num editor de texto e, no início do script, preencha:
-
-```js
-const SUPABASE_CONFIG = {
-  url: 'https://xxxxxxxx.supabase.co',
-  anonKey: 'COLE_AQUI_A_ANON_KEY'
-};
+```
+docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
+referencia/     CONGELADO — entrega original do cliente. Nunca editar.
+src/            Código da aplicação            (nasce na fase 01)
+vendor/         Bibliotecas inline, sem CDN    (nasce na fase 01)
+sql/            Migrations do Supabase         (nasce na fase 01)
+scripts/        Build e utilitários            (nasce na fase 01)
+infra/          Provisionamento e deploy       (nasce na fase 08)
+test/           Testes unitários e E2E         (nasce na fase 02)
+dist/           Build gerado — fora do git
 ```
 
-Salve e recarregue. O app passa a usar o Supabase (login e dados na nuvem).
+---
 
-### 3.4 Criar o primeiro administrador
-1. No Supabase, **Authentication › Users › Add user** (e-mail + senha).
-2. Ainda no SQL Editor, promova esse usuário a admin:
-   ```sql
-   update public.profiles set papel = 'admin'
-   where email = 'seu-email@dominio.com';
-   ```
-3. Os demais usuários você cria em **Authentication › Users**; o papel padrão é `analista`. Para tornar alguém admin, ajuste a coluna `papel` em **Table Editor › profiles** (`admin` ou `analista`).
+## Fases
 
-> Importante: para o Supabase funcionar, a rede do escritório precisa liberar o acesso a `*.supabase.co`. O leitor de PDF continua **100% local** (não depende de internet).
+| # | Documento | Horas |
+|---|---|---|
+| 00 | [Visão geral](docs/00-VISAO-GERAL.md) | — |
+| 01 | [Fundação](docs/01-fundacao.md) | 6-7 |
+| 02 | [Segurança do cliente](docs/02-seguranca-cliente.md) | 7-9 |
+| 03 | [Schema e RLS](docs/03-schema-e-rls.md) | 6-7 |
+| 04 | [Autenticação](docs/04-autenticacao.md) | 8-10 |
+| 05 | [Camada de dados](docs/05-camada-de-dados.md) | 16-20 |
+| 06 | [Auditoria e fechamento](docs/06-auditoria-e-fechamento.md) | 7-9 |
+| 07 | [Migração](docs/07-migracao.md) | 6-8 |
+| 08 | [Deploy na VPS](docs/08-deploy-vps.md) | 6-8 |
+| 09 | [Verificação e handoff](docs/09-verificacao-e-handoff.md) | 8-10 |
+| 10 | [Débitos conhecidos](docs/10-debitos-conhecidos.md) | 2-3 |
+
+**Total: 72-91h.**
 
 ---
 
-## Observações técnicas
-- O app é **um único arquivo HTML** autossuficiente (pdf.js e supabase-js embutidos) — funciona offline no modo local; só precisa de internet para a **consulta de CNPJ (BrasilAPI)** e para o **Supabase**, quando conectado.
-- A segurança real (quem vê o quê) é garantida pelo **RLS do Supabase** no servidor. No modo local o controle é na interface (adequado para uso em um computador do escritório).
-- Ao conectar o Supabase, os dados existentes no modo local **não migram sozinhos**. Se precisar migrar, me avise que eu preparo um importador.
+## Regras que não podem ser violadas
+
+1. **A saída precisa continuar single-file.** O firewall do escritório bloqueia CDNs — foi por isso que as bibliotecas foram embutidas inline. Não voltar a usar CDN.
+2. **HTTPS é requisito funcional.** O botão "Copiar DRE como imagem" usa `navigator.clipboard.write`, que exige contexto seguro.
+3. **`referencia/` é imutável.** É a prova do que o cliente entregou.
+4. **`CREDENCIAIS-*` nunca entra no git.** Já está no `.gitignore`.
+5. **Os parsers de PDF não são tocados neste projeto.** São heurísticos e quebram em silêncio, produzindo número fiscal errado em vez de erro visível.
+
+---
+
+## Onde está cada coisa na entrega original
+
+| Caminho | O que é |
+|---|---|
+| `referencia/entrega-projeto/Diagnostico Simples Nacional.html` | **App de produção.** Código nas linhas 365-1726. Sem login, sem Supabase. |
+| `referencia/entrega-projeto/backend-supabase/` | Variante antiga com login + schema SQL. **Ambos obsoletos** em relação ao app de produção. |
+| `referencia/entrega-projeto/docs/Mapa Painel Anual - Conceito.html` | Regras de negócio escritas pelo escritório. Única fonte documental. |
+| `referencia/raiz-duplicada/` | Cópias byte a byte da variante antiga que estavam soltas na raiz |
+
+---
+
+## Histórico
+
+A tag `v0-entrega` marca o estado exato do material recebido, antes de qualquer alteração.
+
+```bash
+git show v0-entrega --stat
+```
