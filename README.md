@@ -19,8 +19,8 @@ docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
 referencia/     CONGELADO — entrega original do cliente. Nunca editar.
 src/            Código da aplicação — index.html, app.js e security/
 vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas
-sql/            Migrations do Supabase — 001_baseline.sql é cópia da entrega
-scripts/        Build, paridade, servidor local e baseline de lint
+sql/            Migrations do Supabase (001-004) + local/ com o stub de teste
+scripts/        Build, paridade, sintaxe SQL, banco local, servidor e lint
 infra/          Provisionamento e deploy       (nasce na fase 08)
 test/           Testes, fixtures, desvios de paridade e registros de verificação
 dist/           Build gerado — fora do git
@@ -40,7 +40,8 @@ npm run dev       # build + servidor em http://localhost:4173
 |---|---|
 | `npm run build` | Monta `dist/index.html` a partir de `src/` e `vendor/`. Saída **byte a byte igual** ao original. |
 | `npm run check:parity` | Compara `dist/index.html` com a entrega congelada em `referencia/`. |
-| `npm run verify` | `build` + `check:parity`. É o portão da fase 01. |
+| `npm run check:sql` | Valida `sql/**` contra a gramática real do Postgres, sem servidor. |
+| `npm run verify` | `build` + `check:parity` + `check:sql`. É o portão de cada fase. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
 | `npm test` | Testes unitários (`node:test`, sem dependência externa). |
 | `npm run lint` | ESLint sobre `src/`. O relatório tem erros conhecidos — ver abaixo. |
@@ -99,6 +100,68 @@ benefício negativo. `npm run check:parity` reprova o build minificado de propó
 | 10 | [Débitos conhecidos](docs/10-debitos-conhecidos.md) | 2-3 |
 
 **Total: 72-91h.**
+
+---
+
+## Banco
+
+As migrations vivem em `sql/`, numeradas e **idempotentes** — rodar duas vezes
+não dá erro. O script entregue pelo cliente não era: `create policy` não aceita
+`if not exists`, então a segunda execução abortava no meio e deixava o banco
+pela metade.
+
+| Arquivo | O que faz |
+|---|---|
+| `001_baseline.sql` | Cópia exata do schema entregue. Não editar. |
+| `002_rls_hardening.sql` | Fecha C1 (escalada de privilégio) e C2 (auto-cadastro como admin); faz `ativo` valer. |
+| `003_config_tributos.sql` | Tira a tabela de alíquotas do navegador (A1). |
+| `004_soft_delete.sql` | `excluido_em`, carimbo `atualizado_em` confiável e índices. |
+| `005_lint_endpoints.sql` | Fecha os endpoints RPC apontados pelo advisor da Supabase. |
+| `verificacao-fase-03.sql` | Roda os critérios de saída da fase 03 como asserções. |
+| `local/000_supabase_stub.sql` | **Só para Postgres local.** Nunca rodar num projeto Supabase. |
+
+### Projeto Supabase
+
+**`Banco de Dados CDA`** — ref `pjuqpjdjngzhxiayakfp`, us-east-2, Postgres 17.6,
+organização *Conceito Diagnóstico App* (plano pro). É o ambiente de **dev**;
+não existe projeto de produção ainda (fase 08).
+
+As migrations `001`–`005` estão aplicadas lá e registradas no histórico de
+migrations do projeto.
+
+### Banco de ensaio local
+
+Antes de qualquer coisa ir para a Supabase, ela é testada num Postgres local.
+`sql/local/000_supabase_stub.sql` reproduz num Postgres cru o que a Supabase
+entrega pronto — papéis `anon`/`authenticated`/`service_role`, `auth.users`,
+`auth.uid()` e os GRANTs padrão.
+
+É também onde o teste de idempotência roda em banco limpo, sem precisar
+destruir o projeto real:
+
+```bash
+scripts/db-local.sh up
+scripts/db-local.sh reset
+scripts/db-local.sh sql sql/001_baseline.sql
+scripts/db-local.sh sql sql/verificacao-fase-03.sql
+scripts/db-local.sh down
+```
+
+Cobre policy, trigger, privilégio de coluna e função `security definer` — tudo
+Postgres puro. **Não** cobre o serviço de Auth: signup, confirmação de e-mail e
+reset de senha são GoTrue e dashboard, e ficam para as fases 04 e 09.
+
+O ensaio local não substitui a Supabase: a fase 03 foi validada nos dois, e o
+advisor da plataforma achou 5 problemas reais que só apareceram lá.
+
+### Passo manual que nenhum SQL faz
+
+**Authentication → Providers → Email → desligar *Enable Sign Ups*.**
+
+Com signup aberto, qualquer pessoa com a anon key — visível no HTML por design
+— cria conta no sistema. A `002` garante que a conta nasce `analista` e nunca
+admin, mas continua sendo uma conta. E a configuração volta ao padrão se o
+projeto Supabase for recriado.
 
 ---
 

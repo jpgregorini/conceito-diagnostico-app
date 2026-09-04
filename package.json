@@ -11,7 +11,8 @@
     "build": "node scripts/build.mjs",
     "build:min": "node scripts/build.mjs --minify",
     "check:parity": "node scripts/check-parity.mjs",
-    "verify": "npm run build && npm run check:parity",
+    "check:sql": "node scripts/check-sql.mjs",
+    "verify": "npm run build && npm run check:parity && npm run check:sql",
     "dev": "npm run build && node scripts/serve.mjs",
     "lint": "eslint src/",
     "lint:baseline": "node scripts/lint-baseline.mjs",
@@ -22,6 +23,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^9.15.0",
     "globals": "^15.12.0",
+    "libpg-query": "^17.7.4",
     "prettier": "^3.3.3"
   }
 }
