@@ -69,10 +69,32 @@ coalesce(new.raw_user_meta_data->>'papel', 'analista')
 
 ### 3.5 — Soft delete e carimbo de atualização
 
-- [ ] `excluido_em timestamptz` em `empresas` e `lancamentos`
-- [ ] Índice parcial `where excluido_em is null`
-- [ ] Atualizar as policies de SELECT para filtrar excluídos
-- [ ] Trigger `set_updated_at` em ambas as tabelas. Hoje `atualizado_em` tem `default now()` mas **nenhuma trigger** — qualquer alteração fora do app deixa o carimbo mentindo, e a fase 05 depende dele para o controle de concorrência.
+- [x] `excluido_em timestamptz` em `empresas` e `lancamentos`
+- [x] Índice parcial `where excluido_em is null`
+- [x] Atualizar as policies de SELECT para filtrar excluídos
+- [x] Trigger `set_updated_at` em ambas as tabelas. Hoje `atualizado_em` tem `default now()` mas **nenhuma trigger** — qualquer alteração fora do app deixa o carimbo mentindo, e a fase 05 depende dele para o controle de concorrência.
+
+> **Correção aplicada na fase 05.** O desenho acima tinha um furo que só
+> apareceu quando alguém finalmente ESCREVEU um soft delete — a fase 03 criou
+> a coluna, e nada a usava até a 05.
+>
+> As policies `*_update` foram escritas para permitir alterar qualquer linha,
+> excluída ou não, "porque é isto que permite desfazer uma exclusão". Só que
+> num UPDATE o Postgres não verifica apenas o `WITH CHECK` das policies de
+> UPDATE: **a linha nova também precisa continuar visível pelas policies de
+> SELECT de quem escreveu.** Como `*_select` filtra `excluido_em is null`,
+> marcar a exclusão torna a linha invisível para o próprio analista, e o
+> comando é recusado com `42501: new row violates row-level security policy`.
+> Só o admin passava, por causa de `*_select_adm`.
+>
+> Restaurar sempre funcionou — a linha volta a ser visível. Excluir é que não.
+>
+> Corrigido em `sql/006_exclusao.sql`: a exclusão virou função nomeada
+> `security definer` (`excluir_empresa`, `excluir_lancamento`,
+> `restaurar_empresa`), com a checagem de papel dentro. Afrouxar o SELECT para
+> a escrita passar foi descartado — trocaria defesa em profundidade por
+> conveniência de implementação. Detalhes no cabeçalho da migration e em
+> `test/verificacao-fase-05.md`.
 
 ### 3.6 — Idempotência
 

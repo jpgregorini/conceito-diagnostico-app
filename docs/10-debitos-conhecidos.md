@@ -112,6 +112,8 @@ Uma CSP estrita é a proteção padrão contra execução de código injetado. O
 
 O arquivo `.json` do botão Backup contém tudo em claro: CPF de sócios, faturamento, distribuição de lucros, saldos bancários e observações. O README original recomenda guardá-lo em pasta compartilhada do OneDrive ou Drive.
 
+A fase 05 não mudou isso — exportar continua igual. O que mudou é que agora o arquivo carrega a base do escritório inteiro, e não só as empresas de uma pessoa.
+
 **Recomendação.** Ou cifrar o backup com senha, ou orientar formalmente onde ele pode e não pode ser guardado. Custo: 2-3h para cifrar; zero para orientar.
 
 ### 2.5 — Impressão do DRE
@@ -132,11 +134,11 @@ Foi decisão consciente: modularizar tudo de uma vez produziria um diff impossí
 
 **Custo estimado de concluir.** 20-30h, e só faz sentido depois de haver testes cobrindo os cálculos.
 
-### 3.2 — Variável sombreada
+### 3.2 — Variável sombreada `[RESOLVIDO na fase 05]`
 
-Dentro da função que calcula o saldo de ICMS existe uma variável local chamada `db`, mesmo nome da variável global que guarda o banco inteiro. Funciona hoje por acaso: a função não usa a global depois desse ponto. Qualquer alteração futura ali dentro quebra em silêncio.
+Dentro da função que calcula o saldo de ICMS existia uma variável local chamada `db`, mesmo nome da variável global que guarda o banco inteiro. Funcionava por acaso: a função não usava a global depois desse ponto.
 
-O lint configurado na fase 01 sinaliza isso. **Custo estimado.** 15 min.
+Deixou de existir quando a apuração de ICMS virou função pura em arquivo próprio. Dos três erros de lint herdados da entrega, restam dois.
 
 ### 3.3 — Parsers de PDF sem rede de proteção
 
@@ -153,6 +155,16 @@ Não há teste automatizado cobrindo nenhum deles.
 A biblioteca de PDF roda na thread principal. Em arquivos grandes, a tela congela até terminar.
 
 **Custo estimado.** 3-4h.
+
+### 3.4b — Restaurar backup pela tela foi desativado `[decisão da fase 05]`
+
+O botão "Restaurar backup" substituía a base inteira pelo conteúdo de um arquivo. Fazia sentido quando os dados viviam no computador de uma pessoa: o estrago era dela.
+
+Com os dados no servidor, compartilhados por 10-15 pessoas, restaurar um arquivo de ontem apagaria o trabalho de todo mundo — sem registro de quem fez e sem como voltar atrás. O botão passou a explicar isso e a pedir contato com o responsável técnico.
+
+**Importar uma base completa continua possível**, pela ferramenta de migração da fase 07, que confere os dados antes de gravar e mostra o que vai mudar. **Exportar backup não mudou** e continua sendo o jeito certo de guardar cópia.
+
+**Se o escritório quiser um "restaurar" na tela**, ele precisa ser diferente do que era: restaurar UMA empresa, não a base toda, com confirmação e registro de quem fez. **Custo estimado.** 6-8h.
 
 ### 3.5 — Duplicidade de cadastro
 
@@ -192,6 +204,7 @@ Achado durante a fase 02, ao converter esse botão para a nova forma de tratar c
 | 1.6 Campos mortos | Baixo | 1-2h |
 | 2.5 Impressão do DRE | Baixo | 2h |
 | 3.6 Botão do DRE perde o mês | Baixo | 30min |
-| 3.2 Variável sombreada | Baixo | 15min |
+| 3.4b Restaurar uma empresa pela tela | Baixo | 6-8h |
+| ~~3.2 Variável sombreada~~ | — | resolvido na fase 05 |
 
 **Se contratar só três:** 1.1 (o número que não fecha), 3.3 (a rede de proteção dos parsers) e 2.2 (o que vai gerar chamado assim que 15 pessoas usarem ao mesmo tempo).

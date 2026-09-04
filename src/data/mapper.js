@@ -164,6 +164,13 @@ function rowToEmpresa(row) {
    é o que fazia o app gravar durante o render. */
 const DERIVADOS_LANCAMENTO = ['icmsSaldoAnt', 'icmsTransportar', 'temApurICMS'];
 
+/* Metadados que o repo pendura no objeto em memória. São COLUNA, não
+   conteúdo: `_id` é a chave primária e `_versao` é o carimbo de
+   concorrência. Sem esta lista eles entrariam no jsonb na segunda gravação
+   — e a partir daí cada save carregaria a versão da vez anterior dentro do
+   próprio dado. */
+const META_LANCAMENTO = ['_id', '_versao'];
+
 /* Campos numéricos por formato. Existe para o mapper saber o que converter
    sem OLHAR o conteúdo do jsonb — ver armadilha 3 no cabeçalho. */
 const CAMPOS_SIMPLES = [
@@ -241,6 +248,7 @@ function lancamentoToRow(lanc, ctx) {
   for (const k of Object.keys(l)) {
     if (k === 'fechamento') continue; //  vira coluna + log (fase 06)
     if (DERIVADOS_LANCAMENTO.indexOf(k) >= 0) continue; //  5.8: derivado não se persiste
+    if (META_LANCAMENTO.indexOf(k) >= 0) continue; //  id e versão são coluna, não conteúdo
     dados[k] = l[k];
   }
   /* Números chegam do formulário como string com vírgula em alguns
@@ -278,6 +286,9 @@ function rowToLancamento(row) {
   const l = {};
   for (const k of Object.keys(dados)) {
     if (k === 'fechamentoLog' || k === 'regime') continue;
+    /* Defesa contra jsonb de bases gravadas antes desta correção: nem o id
+       nem a versão podem vir de dentro do dado. */
+    if (META_LANCAMENTO.indexOf(k) >= 0) continue;
     l[k] = dados[k];
   }
   /* Colunas mandam sobre o jsonb, mesma regra da empresa. O `fechamento` é

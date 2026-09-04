@@ -56,8 +56,12 @@ const G_APP = {
   ...ro([
     'toast', 'render', 'renderTop', 'renderSideNav', 'stamp', 'openPopup', 'closePopup',
     'confirmModal', 'usuarioAtual', 'ACOES_CLIQUE',
+    // FASE 05 — o boot passou a hidratar do servidor e o logout a limpar a
+    // base em memória.
+    'hidratarBase', 'limparDirty',
   ]),
   state: 'writable',
+  db: 'writable',
 };
 
 export default [

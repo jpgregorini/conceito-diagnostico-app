@@ -138,39 +138,39 @@ async function salvarEmpresa(e) {
  * Preserva o histórico contábil, permite desfazer, e é o que impede a
  * empresa de ressuscitar no próximo carregamento como acontecia com o
  * sync upsert-only da variante.
+ *
+ * POR QUE RPC E NÃO UM UPDATE. Um `update({excluido_em})` direto é RECUSADO
+ * pela RLS para o analista: a policy de SELECT dele é `excluido_em is null`,
+ * e o Postgres não deixa um UPDATE produzir uma linha que o próprio autor
+ * não enxergaria — devolve `42501: new row violates row-level security
+ * policy`. Só o admin passava, por causa da policy `empresas_select_adm`.
+ *
+ * A migration 006 transformou a exclusão em função nomeada `security
+ * definer`, que também derruba os lançamentos na MESMA transação. O texto
+ * completo do problema está no cabeçalho de sql/006_exclusao.sql.
  */
 async function excluirEmpresa(id, versao) {
   exigirUUID(id, 'empresa');
-  let q = tabela('empresas').update({ excluido_em: new Date().toISOString() }).eq('id', id);
-  if (versao) q = q.eq('atualizado_em', versao);
-  const linhas = exigirOk(await q.select(), 'excluir empresa');
-  exigirUmaLinha(linhas, 'esta empresa');
-
-  /* Os lançamentos vão junto. Sem isto eles ficariam órfãos e visíveis
-     para qualquer consulta que não passe pela empresa. */
-  exigirOk(
-    await tabela('lancamentos')
-      .update({ excluido_em: new Date().toISOString() })
-      .eq('empresa_id', id)
-      .is('excluido_em', null),
-    'excluir lançamentos da empresa',
+  const n = exigirOk(
+    await supaCliente().rpc('excluir_empresa', { p_id: id, p_versao: versao || null }),
+    'excluir empresa',
   );
+  /* A função devolve 0 quando a versão informada não confere — o mesmo
+     significado de "zero linhas afetadas" no update versionado. */
+  if (!n) throw new ErroConflito('Outro usuário alterou esta empresa enquanto você editava.');
   return true;
 }
 
-/* Restaura uma empresa excluída. Só admin enxerga linha excluída (policy
-   `empresas_select_adm`), então só admin consegue chamar. */
+/* Restaura uma empresa excluída, com os lançamentos. Só admin — quem
+   enxerga linha excluída (policy `empresas_select_adm`) é quem tem como
+   escolher o que restaurar. */
 async function restaurarEmpresa(id) {
   exigirUUID(id, 'empresa');
-  const linhas = exigirOk(
-    await tabela('empresas').update({ excluido_em: null }).eq('id', id).select(),
+  const n = exigirOk(
+    await supaCliente().rpc('restaurar_empresa', { p_id: id }),
     'restaurar empresa',
   );
-  exigirUmaLinha(linhas, 'esta empresa');
-  exigirOk(
-    await tabela('lancamentos').update({ excluido_em: null }).eq('empresa_id', id),
-    'restaurar lançamentos da empresa',
-  );
+  if (!n) throw new ErroDados('Empresa não encontrada para restaurar.');
   return true;
 }
 
@@ -232,8 +232,20 @@ async function salvarLancamento(empresa, ano, mes, lanc) {
 
   if (!l._id) {
     if (lancamentoVazio(row)) return null;
-    const linhas = exigirOk(await tabela('lancamentos').insert(row).select(), 'inserir lançamento');
-    return rowToLancamento(linhas[0]);
+    try {
+      const linhas = exigirOk(
+        await tabela('lancamentos').insert(row).select(),
+        'inserir lançamento',
+      );
+      return rowToLancamento(linhas[0]);
+    } catch (e) {
+      /* `unique (empresa_id, ano, mes)`: outra pessoa criou ESTA competência
+         entre a carga desta tela e agora. É conflito de edição, não erro de
+         dado — a tela precisa oferecer recarregar, não "tente de novo". */
+      if (e && e.causa && String(e.causa.code) === '23505')
+        throw new ErroConflito('Outro usuário criou esta competência enquanto você editava.');
+      throw e;
+    }
   }
 
   delete row.empresa_id; //  imutável: mudar de empresa é outra operação
@@ -244,14 +256,18 @@ async function salvarLancamento(empresa, ano, mes, lanc) {
   return rowToLancamento(exigirUmaLinha(linhas, 'este lançamento'));
 }
 
-/* 5.5 — o mesmo para lançamento: marca, não apaga. */
+/* 5.5 — o mesmo para lançamento, e pelo mesmo motivo: `lanc_select` também
+   filtra `excluido_em is null`. */
 async function excluirLancamento(lanc) {
   if (!lanc || !lanc._id) return false;
-  let q = tabela('lancamentos')
-    .update({ excluido_em: new Date().toISOString() })
-    .eq('id', lanc._id);
-  if (lanc._versao) q = q.eq('atualizado_em', lanc._versao);
-  exigirUmaLinha(exigirOk(await q.select(), 'excluir lançamento'), 'este lançamento');
+  const n = exigirOk(
+    await supaCliente().rpc('excluir_lancamento', {
+      p_id: lanc._id,
+      p_versao: lanc._versao || null,
+    }),
+    'excluir lançamento',
+  );
+  if (!n) throw new ErroConflito('Outro usuário alterou este lançamento enquanto você editava.');
   return true;
 }
 
@@ -346,6 +362,10 @@ async function salvarTributos(lista) {
  * critério de saída 9, no lugar de uma por entidade.
  */
 async function carregarBase() {
+  /* Recarregar tem de trazer dado NOVO — inclusive alíquota alterada por um
+     admin desde o login. Sem isto, a recarga após conflito devolveria a
+     tabela em cache e o DRE continuaria com o número velho. */
+  invalidarTributos();
   const [empresas, linhasLanc, impostos] = await Promise.all([
     listarEmpresas(),
     listarTodosLancamentos(),

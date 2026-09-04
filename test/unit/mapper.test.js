@@ -163,6 +163,37 @@ test('campos derivados de ICMS não são persistidos (5.8)', () => {
   assert.equal(row.dados.temApurICMS, undefined);
 });
 
+test('id e versão NÃO entram no jsonb — senão cada save carrega a versão anterior', () => {
+  const row = m.lancamentoToRow(
+    { receita: 100, _id: 'abc', _versao: '2026-09-04T10:00:00Z' },
+    { empresaId: 'emp', ano: 2026, mes: 2, regimeFiscal: 'Lucro Real' },
+  );
+  assert.equal(row.dados._id, undefined);
+  assert.equal(row.dados._versao, undefined);
+});
+
+test('metadado que já foi gravado num jsonb antigo não volta como dado', () => {
+  const volta = m.rowToLancamento({
+    id: 'novo',
+    atualizado_em: 'v2',
+    dados: { receita: 1, _id: 'velho', _versao: 'v1' },
+    fechado: false,
+  });
+  assert.equal(volta._id, 'novo', 'a coluna manda');
+  assert.equal(volta._versao, 'v2');
+});
+
+test('ida e volta duas vezes não engorda o jsonb', () => {
+  const ctx = { empresaId: 'emp', ano: 2026, mes: 0, regimeFiscal: 'Lucro Real' };
+  const um = m.rowToLancamento({
+    ...m.lancamentoToRow({ receita: 10 }, ctx),
+    id: 'l1',
+    atualizado_em: 'v1',
+  });
+  const dois = m.lancamentoToRow(um, ctx);
+  assert.deepEqual(puro(dois.dados), { receita: 10, regime: 'demais' });
+});
+
 test('número que chegou como string vira número na gravação', () => {
   const row = m.lancamentoToRow(
     { receitas: '1500.5', compras: 0 },

@@ -17,9 +17,9 @@ Este repositório contém o trabalho de transformar o app entregue pelo cliente 
 ```
 docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
 referencia/     CONGELADO — entrega original do cliente. Nunca editar.
-src/            Código da aplicação — index.html, app.js, security/ e auth/
+src/            Código da aplicação — index.html, app.js, security/, auth/ e data/
 vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas, supabase-js
-sql/            Migrations do Supabase (001-005) + local/ com o stub de teste
+sql/            Migrations do Supabase (001-006) + verificações + local/ com o stub de teste
 supabase/       Edge Functions (admin-create-user)
 scripts/        Build, paridade, sintaxe SQL, banco local, vendor, servidor e lint
 infra/          Infra contratada, configuração manual da Supabase e (fase 08) deploy
@@ -46,7 +46,7 @@ npm run dev       # build + servidor em http://localhost:4173
 | `npm run verify` | `build` + `check:parity` + `check:sql`. É o portão de cada fase. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
 | `npm test` | Testes unitários (`node:test`, sem dependência externa). |
-| `npm run lint` | ESLint sobre `src/`. O relatório tem erros conhecidos — ver abaixo. |
+| `npm run lint` | ESLint sobre `src/`. O relatório tem 2 erros conhecidos, herdados da entrega original. |
 | `npm run lint:baseline` | Regrava `test/lint-baseline.txt`. |
 | `npm run build:min` | Build com minificação. **Não use.** Ver "Por que não minificamos". |
 | `npm run vendor:supabase` | Regera `vendor/supabase-js.js` a partir do pacote npm. Só ao atualizar a versão. |
@@ -76,15 +76,39 @@ qualquer outro host, HTTPS é obrigatório — ver [`docs/08-deploy-vps.md`](doc
 |---|---|
 | `<!--@vendor:pdf-->` | `vendor/pdf.js` em `<script>` + `vendor/pdf.worker.js` em `<script id="pdfWorkerCode" type="text/plain">` |
 | `<!--@vendor:html2canvas-->` | `vendor/html2canvas.js` em `<script>` |
-| `<!--@app-->` | `src/security/escape.js`, `src/security/backup.js` e `src/app.js`, nessa ordem, num único `<script>` |
+| `<!--@app-->` | `src/security/*`, `src/data/client.js`, `src/auth/*`, `src/data/{mapper,icms,repo}.js` e `src/app.js`, nessa ordem, num único `<script>` |
+
+A ordem não é alfabética nem glob — está explícita em `FONTES_APP`, em
+`scripts/build.mjs`, e cada bloco tem o motivo comentado ao lado. `data/client.js`
+vem antes de `auth/session.js` porque é ele que constrói o cliente Supabase que
+os dois usam; `mapper.js` vem antes de `icms.js`, que usa a conversão de mês.
 
 O worker do pdf.js **não é um script executável**: fica como `text/plain` e o
 `app.js` lê `#pdfWorkerCode`.textContent para montar um Blob. Se ele virar
 `<script>` normal, ou for concatenado ao pdf.js principal, a leitura de PDF quebra.
 
 Os arquivos de `src/` entram todos no **mesmo** `<script>`, e é por isso que
-`app.js` enxerga `esc()` e `validarBackup()` sem importar nada. A ordem está
-explícita em `FONTES_APP`, em `scripts/build.mjs` — não é glob.
+`app.js` enxerga `esc()`, `validarBackup()` e `salvarEmpresa()` sem importar
+nada.
+
+### Onde os dados moram
+
+Desde a fase 05 a fonte da verdade é a Supabase. O `db` que o `app.js` lê em 48
+pontos é um **cache em memória**, hidratado no login por três requisições
+(empresas, lançamentos, alíquotas). O `localStorage` não guarda mais dado de
+negócio.
+
+| Arquivo | Papel |
+|---|---|
+| `src/data/client.js` | O cliente Supabase. Único `createClient` do projeto — auth e dados compartilham. Traduz erro de rede e de RLS para português. |
+| `src/data/mapper.js` | Conversão app ↔ Postgres. É onde mora a conversão de mês (chave `'AAAA-MM'` 1-based ↔ coluna `mes` 0-based) e a regra de o que pode entrar no `jsonb`. |
+| `src/data/icms.js` | Apuração do saldo credor de ICMS, pura. Antes escrevia no dado durante o render. |
+| `src/data/repo.js` | Único ponto do código com `supa.from(...)`. Todo SELECT filtra `excluido_em`; todo UPDATE é condicionado a `atualizado_em`. |
+
+**Gravar é sempre explícito e de uma linha.** Não existe mais `save()`
+reescrevendo a base: salvar um lançamento é uma requisição, salvar um cadastro
+é uma requisição. Excluir é `excluir_empresa()` no servidor — ver o cabeçalho
+de `sql/006_exclusao.sql` para o porquê de ser função e não `update`.
 
 ### Por que não minificamos
 
