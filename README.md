@@ -17,11 +17,12 @@ Este repositório contém o trabalho de transformar o app entregue pelo cliente 
 ```
 docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
 referencia/     CONGELADO — entrega original do cliente. Nunca editar.
-src/            Código da aplicação — index.html, app.js e security/
-vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas
-sql/            Migrations do Supabase (001-004) + local/ com o stub de teste
-scripts/        Build, paridade, sintaxe SQL, banco local, servidor e lint
-infra/          Provisionamento e deploy       (nasce na fase 08)
+src/            Código da aplicação — index.html, app.js, security/ e auth/
+vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas, supabase-js
+sql/            Migrations do Supabase (001-005) + local/ com o stub de teste
+supabase/       Edge Functions (admin-create-user)
+scripts/        Build, paridade, sintaxe SQL, banco local, vendor, servidor e lint
+infra/          Infra contratada, configuração manual da Supabase e (fase 08) deploy
 test/           Testes, fixtures, desvios de paridade e registros de verificação
 dist/           Build gerado — fora do git
 ```
@@ -41,12 +42,27 @@ npm run dev       # build + servidor em http://localhost:4173
 | `npm run build` | Monta `dist/index.html` a partir de `src/` e `vendor/`. Saída **byte a byte igual** ao original. |
 | `npm run check:parity` | Compara `dist/index.html` com a entrega congelada em `referencia/`. |
 | `npm run check:sql` | Valida `sql/**` contra a gramática real do Postgres, sem servidor. |
+| `npm run check:auth` | Sonda o projeto Supabase e diz quais itens de painel ainda estão abertos. Precisa de rede. Aceita a URL do ambiente: `npm run check:auth https://conceitodiagnostic.com.br`. |
 | `npm run verify` | `build` + `check:parity` + `check:sql`. É o portão de cada fase. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
 | `npm test` | Testes unitários (`node:test`, sem dependência externa). |
 | `npm run lint` | ESLint sobre `src/`. O relatório tem erros conhecidos — ver abaixo. |
 | `npm run lint:baseline` | Regrava `test/lint-baseline.txt`. |
 | `npm run build:min` | Build com minificação. **Não use.** Ver "Por que não minificamos". |
+| `npm run vendor:supabase` | Regera `vendor/supabase-js.js` a partir do pacote npm. Só ao atualizar a versão. |
+
+### Configuração por ambiente
+
+O build injeta `SUPABASE_URL` e `SUPABASE_ANON_KEY` — **nunca hardcoded no
+fonte**. Precedência: variável de ambiente, depois `.env.local` (fora do git).
+Copie o `.env.example`.
+
+Sem config o build **segue** e avisa; o arquivo gerado mostra "Sistema não
+configurado" e não deixa ninguém entrar. Não existe fallback para modo local.
+
+A anon key é pública por design — ela vai no HTML. O que a separação por
+ambiente protege não é a chave: é impedir que um build de dev aponte para o
+banco de produção.
 
 `http://localhost` é *secure context*, então `navigator.clipboard.write` (botão
 "Copiar DRE como imagem") funciona no `npm run dev` mesmo sem HTTPS. Em
@@ -154,14 +170,43 @@ reset de senha são GoTrue e dashboard, e ficam para as fases 04 e 09.
 O ensaio local não substitui a Supabase: a fase 03 foi validada nos dois, e o
 advisor da plataforma achou 5 problemas reais que só apareceram lá.
 
-### Passo manual que nenhum SQL faz
+### Passos manuais que nenhum SQL faz
 
-**Authentication → Providers → Email → desligar *Enable Sign Ups*.**
+Painel e API de gerenciamento, fora do alcance de migration, e todos voltam ao
+padrão se o projeto for recriado. Lista completa, com o que cada um bloqueia,
+em [`infra/supabase-config-manual.md`](infra/supabase-config-manual.md).
 
-Com signup aberto, qualquer pessoa com a anon key — visível no HTML por design
-— cria conta no sistema. A `002` garante que a conta nasce `analista` e nunca
-admin, mas continua sendo uma conta. E a configuração volta ao padrão se o
-projeto Supabase for recriado.
+**Lista não é verificação.** `npm run check:auth` pergunta ao servidor o que de
+fato está valendo e sai com erro enquanto houver item obrigatório aberto. As
+sondas não deixam rastro: as de senha usam **um** caractere, abaixo de qualquer
+mínimo configurável, então nunca são aceitas.
+
+Com o cadastro público fechado — que é o certo — o mínimo de senha deixa de ser
+sondável sem sessão. Para conferi-lo, passe uma conta de teste em
+`CHECK_AUTH_EMAIL` e `CHECK_AUTH_SENHA`; sem isso a sonda diz que **não
+alcançou** o item, em vez de dar por conferido.
+
+Situação em 04/09/2026 — tudo que a fase 04 exigia está **feito**. Restam dois
+itens, os dois da fase 08 e os dois já medidos:
+
+1. Site URL / Redirect URLs com `conceitodiagnostic.com.br` — hoje **recusado**;
+2. secrets da Edge Function `APP_URL` e `ORIGEM_PERMITIDA`.
+
+### Autenticação
+
+Login, recuperação e troca de senha estão em `src/auth/`: `session.js` é a
+única parte do código que fala com `supa.auth`, `guard.js` tem a regra de
+permissão inteira em duas listas, `ui.js` tem as telas.
+
+Criar usuário é a Edge Function `supabase/functions/admin-create-user`. Ela
+existe porque criar conta exige `service_role`, e essa chave **nunca** pode
+estar num HTML entregue ao navegador. Quem autoriza é o banco: a função
+repassa o JWT do chamador e pergunta `papel_atual()`.
+
+O gating de fechamento é condicional na renderização, nos **dois** regimes.
+A variante de referência fazia isso com `String.replace` sobre HTML pronto — o
+regex não casava mais, `replace` não avisa quando não casa, e o botão
+continuava aparecendo para quem não podia usá-lo.
 
 ---
 

@@ -250,6 +250,21 @@
   .dre2-wm{position:absolute;top:52%;left:50%;transform:translate(-50%,-50%);width:250px;opacity:.055;pointer-events:none;text-align:center;z-index:0}
   .dre2-wm svg{width:100%;height:auto;display:block}
   .dre2-wm-name{font-family:Arial,Helvetica,sans-serif;font-weight:800;letter-spacing:8px;color:#0e2246;font-size:26px;margin-top:4px}
+  /* FASE 04 — login / overlay de autenticação.
+     Portado da variante de referência. Nenhuma destas classes existia no app
+     de produção, então não há colisão de nomes a resolver. */
+  .authoverlay{position:fixed;inset:0;background:linear-gradient(160deg,#0f172a,#1e293b);display:none;align-items:center;justify-content:center;z-index:200;padding:20px}
+  .authoverlay.show{display:flex}
+  .authoverlay #authBox{background:#fff;border-radius:16px;width:100%;max-width:380px;padding:28px 26px;box-shadow:0 24px 70px rgba(0,0,0,.5)}
+  .authoverlay .authttl{text-align:center;font-weight:800;letter-spacing:1px;color:#0f172a;font-size:17px}
+  .authoverlay .authsub{text-align:center;color:#94a3b8;font-size:12px;margin-top:2px}
+  .authoverlay .field label{color:var(--muted)}
+  #authBadge{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;color:#94a3b8;line-height:1.35}
+  #authBadge b{color:#e2e8f0}
+  #authBadge:empty{display:none}
+  /* Medidor de força de senha (4.3) */
+  .forcabar{height:4px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
+  .forcabar i{display:block;height:100%;width:0;background:var(--red);transition:width .15s,background .15s}
 </style>
 </head>
 <body>
@@ -267,7 +282,10 @@
     <div class="brand"><div style="display:flex;align-items:center;gap:12px"><svg viewBox="0 0 156 116" style="width:42px;height:auto;flex:0 0 auto"><use href="#conceitoLogo"/></svg><div><h1>Diagnóstico Conceito</h1><p>Assessoria e Negócios</p></div></div></div>
     <nav class="navmenu" id="navmenu"></nav>
     <div class="foot">
-      <input id="usuarioAtual" class="usr" placeholder="Seu nome (p/ fechamento)" oninput="setUsuario(this.value)">
+      <div id="authBadge"></div>
+      <!-- 4.6: preenchido por sincronizarCampoUsuario() a partir da sessão.
+           `readonly` também é aplicado no JS, para não depender do markup. -->
+      <input id="usuarioAtual" class="usr" placeholder="Seu nome (p/ fechamento)" readonly>
       <div style="display:flex;gap:8px">
         <button class="btn ghost sm" style="flex:1" onclick="exportBackup()">⭳ Backup</button>
         <button class="btn ghost sm" style="flex:1" onclick="document.getElementById('importFile').click()">⭱ Restaurar</button>
@@ -293,8 +311,17 @@
 <div class="popup" id="popup"><div class="pbox"><div class="phead"><h3 id="popTitle"></h3><button class="btn out sm" style="margin-left:auto" onclick="closePopup()">✕ Fechar</button></div><div class="pbody" id="popBody"></div></div></div>
 <div class="modal" id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mMsg"></p><div class="acts"><button class="btn out" onclick="closeModal()">Cancelar</button><button class="btn danger" id="mOk">Confirmar</button></div></div></div>
 <input type="file" id="cadPdfFile" accept="application/pdf" multiple style="display:none">
+<!-- FASE 04 — overlay de autenticação. Fica FORA de .app: cobre a tela
+     inteira e é a única coisa visível enquanto não há sessão. -->
+<div class="authoverlay show" id="authOverlay"><div id="authBox"></div></div>
 <!-- html2canvas embutido (offline) -->
 <!--@vendor:html2canvas-->
+
+<!-- supabase-js embutido (offline) — gerado por scripts/vendor-supabase.mjs -->
+<!--@vendor:supabase-->
+
+<!-- Configuração do ambiente, injetada pelo build. NUNCA hardcoded aqui. -->
+<!--@config-->
 
 <!--@app-->
 </body>

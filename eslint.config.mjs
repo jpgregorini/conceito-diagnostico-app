@@ -4,6 +4,45 @@
 // agora misturaria ruído com as mudanças reais das fases 02+.
 import globals from 'globals';
 
+// O build concatena src/security/*.js, src/auth/*.js e src/app.js num ÚNICO
+// <script> clássico — na entrega isto tudo é um escopo só. O ESLint lê arquivo
+// por arquivo e não sabe disso; sem estas listas, centenas de `no-undef` de
+// mentira afogariam os erros que importam.
+//
+// Cada lista é o que UM arquivo exporta para os outros. Um arquivo nunca
+// recebe a própria lista — isso produziria `no-redeclare`. A ordem de injeção
+// está em scripts/build.mjs.
+const ro = (nomes) => Object.fromEntries(nomes.map((n) => [n, 'readonly']));
+
+const G_SECURITY = ro([
+  'esc', 'escAttr', 'idValido', 'validarBackup', 'tamanhoAceitavel', 'LIMITE_BACKUP_BYTES',
+  'snapshotAntesDeRestaurar', 'desfazerRestauracao', 'temSnapshot', 'descartarSnapshot',
+]);
+const G_AUTH_SESSION = {
+  ...ro([
+    'SENHA_MIN', 'INATIVIDADE_MS', 'PAPEIS', 'configApp', 'configValida', 'cliente',
+    'traduzErro', 'getSession', 'signIn', 'signOut', 'requestPasswordReset',
+    'updatePassword', 'senhaFraca', 'currentUser', 'marcarAtividade',
+    'vigiarInatividade', 'pararVigilancia',
+  ]),
+  AUTH: 'writable',
+};
+const G_AUTH_GUARD = ro(['can', 'navPermitido', 'exigir']);
+const G_AUTH_UI = ro([
+  'authInit', 'bootApp', 'authBadge', 'logout', 'sincronizarCampoUsuario', 'showLogin',
+  'showEsqueci', 'showNovaSenha', 'showErroConfig', 'doLogin', 'doEsqueci', 'doNovaSenha',
+  'abrirTrocarSenha', 'doTrocarSenha', 'pintarForca', 'viewUsuarios', 'novoUsuario',
+  'salvarNovoUsuario', 'mudarPapel', 'mudarAtivo',
+]);
+// Só o que os arquivos de auth realmente usam do app.js — não o app inteiro.
+const G_APP = {
+  ...ro([
+    'toast', 'render', 'renderTop', 'renderSideNav', 'stamp', 'openPopup', 'closePopup',
+    'confirmModal', 'usuarioAtual', 'ACOES_CLIQUE',
+  ]),
+  state: 'writable',
+};
+
 export default [
   { ignores: ['dist/**', 'vendor/**', 'referencia/**', 'node_modules/**'] },
   {
@@ -32,26 +71,22 @@ export default [
     },
   },
   {
-    // Só o app.js enxerga os globais de src/security/*.js. Declará-los para os
-    // próprios arquivos que os definem produziria no-redeclare.
     files: ['src/app.js'],
+    languageOptions: { globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_AUTH_UI } },
+  },
+  {
+    files: ['src/auth/session.js'],
+    // Chama `logout` no fim do relógio de inatividade — quem desmonta a tela é a UI.
+    languageOptions: { globals: { supabase: 'readonly', ...ro(['logout']) } },
+  },
+  {
+    files: ['src/auth/guard.js'],
+    languageOptions: { globals: { ...G_AUTH_SESSION, ...ro(['toast']) } },
+  },
+  {
+    files: ['src/auth/ui.js'],
     languageOptions: {
-      globals: {
-        // O build concatena src/security/*.js e src/app.js num único <script>,
-        // então na entrega isto tudo é UM escopo. O ESLint lê arquivo por
-        // arquivo e não sabe disso; sem esta lista, 88 no-undef de mentira
-        // afogariam os erros que importam. Ordem de injeção em scripts/build.mjs.
-        esc: 'readonly',
-        escAttr: 'readonly',
-        idValido: 'readonly',
-        validarBackup: 'readonly',
-        tamanhoAceitavel: 'readonly',
-        LIMITE_BACKUP_BYTES: 'readonly',
-        snapshotAntesDeRestaurar: 'readonly',
-        desfazerRestauracao: 'readonly',
-        temSnapshot: 'readonly',
-        descartarSnapshot: 'readonly',
-      },
+      globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_APP },
     },
   },
   {

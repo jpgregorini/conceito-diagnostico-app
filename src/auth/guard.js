@@ -1,0 +1,43 @@
+/* ============================================================
+   FASE 04 · 4.4 — Autorização
+
+   Regra atual do cliente: admin e analista têm o mesmo acesso a tudo;
+   só a tela de usuários é de admin.
+
+   O ponto do arquivo NÃO é a regra — é o formato. A variante antiga
+   espalhou autorização em seis monkey patches, e três deles existiam
+   para não fazer nada. Aqui a regra inteira cabe em duas tabelas: para
+   restringir algo depois, acrescenta-se uma linha em ACOES_ADMIN, não
+   se caça override.
+
+   Isto é conveniência de interface, não segurança. Quem decide de
+   verdade é a RLS do banco (fase 03): esconder um botão não impede
+   ninguém de chamar a API.
+   ============================================================ */
+
+/* Ações que só o admin faz. Tudo que não está aqui, analista também faz. */
+const ACOES_ADMIN = ['usuarios'];
+
+/* Navegações restritas. Chave = `state.nav`. */
+const NAV_ADMIN = ['usuarios'];
+
+function can(acao) {
+  /* Sem sessão não há permissão nenhuma — nem a de leitura. É o que impede
+     `can('fechar')` de responder `true` numa tela de login. */
+  if (!AUTH.id) return false;
+  if (ACOES_ADMIN.indexOf(acao) >= 0) return AUTH.papel === 'admin';
+  return AUTH.papel === 'admin' || AUTH.papel === 'analista';
+}
+
+function navPermitido(n) {
+  if (NAV_ADMIN.indexOf(n) >= 0) return AUTH.papel === 'admin';
+  return !!AUTH.id;
+}
+
+/* Guard com aviso, para os pontos de ação. Devolve `true` quando pode
+   seguir — a chamada vira `if(!exigir('fechar')) return;`. */
+function exigir(acao, aviso) {
+  if (can(acao)) return true;
+  toast(aviso || 'Seu perfil não permite esta ação.', 'err');
+  return false;
+}

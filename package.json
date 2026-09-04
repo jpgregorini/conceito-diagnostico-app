@@ -10,8 +10,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "build:min": "node scripts/build.mjs --minify",
+    "vendor:supabase": "node scripts/vendor-supabase.mjs",
     "check:parity": "node scripts/check-parity.mjs",
     "check:sql": "node scripts/check-sql.mjs",
+    "check:auth": "node scripts/check-auth-config.mjs",
     "verify": "npm run build && npm run check:parity && npm run check:sql",
     "dev": "npm run build && node scripts/serve.mjs",
     "lint": "eslint src/",
@@ -20,6 +22,7 @@
     "format:check": "prettier --check \"scripts/**/*.mjs\" \"*.json\""
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.115.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.15.0",
     "globals": "^15.12.0",

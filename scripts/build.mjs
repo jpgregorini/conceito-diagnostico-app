@@ -11,7 +11,7 @@
  * REGRA PERMANENTE: nenhum `<script src="http...">`. O firewall do escritório
  * bloqueia CDN — foi por isso que as bibliotecas foram embutidas inline.
  */
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -30,7 +30,60 @@ const read = (rel) => readFileSync(p(rel), 'utf8');
  * Todos são scripts CLÁSSICOS, não módulos: as funções têm de ficar no escopo
  * global do documento porque o markup ainda as chama por nome.
  */
-const FONTES_APP = ['src/security/escape.js', 'src/security/backup.js', 'src/app.js'];
+const FONTES_APP = [
+  'src/security/escape.js',
+  'src/security/backup.js',
+  // FASE 04 — os três de auth vêm ANTES do app.js: as constantes de topo
+  // (AUTH, PAPEIS, SENHA_MIN) precisam estar inicializadas quando a última
+  // linha do app.js — `load(); instalarDelegacao(); authInit();` — executa.
+  // Declaração de função é içada; `const`/`let` de topo, não.
+  'src/auth/session.js',
+  'src/auth/guard.js',
+  'src/auth/ui.js',
+  'src/app.js',
+];
+
+/**
+ * FASE 04 · 4.1 — configuração por AMBIENTE, nunca no fonte.
+ *
+ * Precedência: variável de ambiente > `.env.local` (ignorado pelo git, é
+ * conveniência de quem desenvolve). Sem valor, o build SEGUE e produz um
+ * arquivo com config vazia — que o app detecta e recusa rodar, mostrando
+ * "Sistema não configurado". Falhar o build aqui impediria de gerar o
+ * artefato de teste; o que não pode existir é um build que finge estar
+ * configurado ou que cai em modo local.
+ *
+ * A anon key é pública por design — ela vai no HTML. O que esta separação
+ * protege não é a chave: é o banco. Um build de dev apontando para o Supabase
+ * de produção seria o acidente de verdade.
+ */
+function lerEnvLocal() {
+  const arq = p('.env.local');
+  if (!existsSync(arq)) return {};
+  const out = {};
+  for (const linha of readFileSync(arq, 'utf8').split('\n')) {
+    const m = linha.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (m) out[m[1]] = m[2].trim().replace(/^['"]|['"]$/g, '');
+  }
+  return out;
+}
+
+const ENV_LOCAL = lerEnvLocal();
+const env = (k) => process.env[k] || ENV_LOCAL[k] || '';
+
+const CONFIG = {
+  supabaseUrl: env('SUPABASE_URL'),
+  supabaseKey: env('SUPABASE_ANON_KEY'),
+  ambiente: env('DIAG_AMBIENTE') || 'dev',
+};
+
+/**
+ * `</script` dentro de uma string JSON encerraria a tag e o resto do JSON
+ * viraria markup. O escape de `<` cobre isso e continua sendo JSON válido.
+ */
+function jsonSeguro(o) {
+  return JSON.stringify(o).replace(/</g, '\\u003c');
+}
 
 /**
  * Os marcadores em `src/index.html` ocupam uma linha inteira. O bloco injetado
@@ -57,6 +110,14 @@ const INJECTIONS = [
     build: (js) => '<script>\n' + js('vendor/html2canvas.js') + '</script>',
   },
   {
+    marker: '<!--@vendor:supabase-->',
+    build: (js) => '<script>\n' + js('vendor/supabase-js.js') + '</script>',
+  },
+  {
+    marker: '<!--@config-->',
+    build: () => '<script>\nwindow.__DIAG_CONFIG__=' + jsonSeguro(CONFIG) + ';\n</script>',
+  },
+  {
     marker: '<!--@app-->',
     build: (js) => '<script>\n' + FONTES_APP.map((f) => js(f)).join('') + '</script>',
   },
@@ -77,6 +138,7 @@ async function loadJs() {
     'vendor/pdf.js',
     'vendor/pdf.worker.js',
     'vendor/html2canvas.js',
+    'vendor/supabase-js.js',
     ...FONTES_APP,
   ]) {
     const src = read(rel);
@@ -114,3 +176,12 @@ writeFileSync(p('dist/index.html'), html, 'utf8');
 console.log(
   `dist/index.html  ${Buffer.byteLength(html)} bytes  (minify: ${MINIFY ? 'on' : 'off'})`,
 );
+if (CONFIG.supabaseUrl && CONFIG.supabaseKey) {
+  console.log(`config           ambiente=${CONFIG.ambiente}  ${CONFIG.supabaseUrl}`);
+} else {
+  console.warn(
+    'AVISO: build SEM configuração do Supabase.\n' +
+      '       O arquivo gerado mostra "Sistema não configurado" e não entra no app.\n' +
+      '       Defina SUPABASE_URL e SUPABASE_ANON_KEY (ou crie .env.local).',
+  );
+}

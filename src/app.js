@@ -116,6 +116,21 @@ const ACOES_CLIQUE = {
   // Continua lendo do state no momento do clique — comportamento idêntico.
   abrirDREGestao:(el)=> abrirDRE(el.dataset.id, state.gAno, 'm'+state.gMes),
   irParaDiag:    (el)=> irParaDiag(el.dataset.id, el.dataset.ano, el.dataset.comp),
+  // FASE 04 — telas de autenticação e administração de usuários. Entram na
+  // MESMA tabela dos demais cliques de propósito: a variante de referência
+  // resolvia isso com onclick interpolado, que foi o que a fase 02 eliminou.
+  doLogin:           ()=> doLogin(),
+  doEsqueci:         ()=> doEsqueci(),
+  doNovaSenha:       ()=> doNovaSenha(),
+  doTrocarSenha:     ()=> doTrocarSenha(),
+  showLogin:         ()=> showLogin(),
+  showEsqueci:       ()=> showEsqueci(),
+  trocarSenha:       ()=> abrirTrocarSenha(),
+  sair:              ()=> logout(),
+  novoUsuario:       ()=> novoUsuario(),
+  salvarNovoUsuario: ()=> salvarNovoUsuario(),
+  mudarPapel:    (el)=> mudarPapel(el.dataset.id),
+  mudarAtivo:    (el)=> mudarAtivo(el.dataset.id),
 };
 function despachar(ev){
   const el = ev.target.closest && ev.target.closest('[data-act]');
@@ -127,7 +142,25 @@ function despachar(ev){
   if(el.dataset.id!==undefined && !idValido(el.dataset.id)){ console.warn('clique ignorado: id inválido'); return; }
   acao(el);
 }
-function instalarDelegacao(){ document.body.addEventListener('click', despachar); }
+// `data-enter` roda a ação ao apertar Enter num campo; `data-forca` repinta o
+// medidor de senha. Delegados pelo mesmo motivo dos cliques: nenhum handler
+// inline volta ao markup gerado por string.
+function despacharEnter(ev){
+  if(ev.key!=='Enter') return;
+  const el = ev.target.closest && ev.target.closest('[data-enter]');
+  if(!el) return;
+  const acao = ACOES_CLIQUE[el.dataset.enter];
+  if(acao){ ev.preventDefault(); acao(el); }
+}
+function despacharForca(ev){
+  const el = ev.target;
+  if(el && el.dataset && el.dataset.forca) pintarForca(el);
+}
+function instalarDelegacao(){
+  document.body.addEventListener('click', despachar);
+  document.body.addEventListener('keydown', despacharEnter);
+  document.body.addEventListener('input', despacharForca);
+}
 
 /* ============================ CÁLCULOS ============================ */
 function calc(l, meta){
@@ -221,7 +254,14 @@ const NAVDEF=[
   {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'}]},
 ];
 function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
-function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=NAVDEF.map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
+// FASE 04 — o grupo Administração é acrescentado à definição, não injetado por
+// override. `navPermitido` filtra item a item; hoje só 'usuarios' é restrito.
+function navGrupos(){
+  const grupos=NAVDEF.map(g=>({t:g.t, items:g.items.filter(it=>navPermitido(it.n))})).filter(g=>g.items.length);
+  if(navPermitido('usuarios')) grupos.push({t:'Administração', items:[{n:'usuarios',ic:'👥',lab:'Usuários'}]});
+  return grupos;
+}
+function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=navGrupos().map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
 function goNav(n){ state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }
 async function pdfText(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let t=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); t+=c.items.map(i=>i.str).join(' ')+'\n'; } return t; }
 function regimeDaNav(){ return state.nav==='diag-demais'?'demais':'simples'; }
@@ -242,13 +282,19 @@ function renderTop(){
     tabs.innerHTML=tabsView.map(t=>`<button class="tab ${state.view===t.v?'active':''}" onclick="setView('${t.v}')">${t.lab}</button>`).join('')+`<button class="tab" style="color:var(--muted)" onclick="voltarLista()">✕ Trocar empresa</button>`;
   }else{
     tabs.style.display='none';
-    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência']};
+    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema']};
     const m=map[state.nav]||['Diagnóstico Conceito',''];
     $('#tbTitle').textContent=m[0]; $('#tbSub').textContent=m[1];
   }
 }
 function render(){
   const c=$('#content');
+  // FASE 04 — antes de qualquer coisa. Forçar state.nav='usuarios' pelo console
+  // sem ser admin cai no `if(!can('usuarios'))` e não renderiza a tela.
+  if(state.nav==='usuarios'){
+    if(!can('usuarios')){ state.nav='cad-empresas'; renderSideNav(); renderTop(); }
+    else { c.innerHTML=viewUsuarios(); return; }
+  }
   // 2.5: empId órfão volta para a lista com aviso, em vez de estourar TypeError
   // dentro de viewPainel/viewAnual/viewCadastro e deixar a tela em branco.
   if(!empresaAtualValida()){ renderTop(); toast('A empresa selecionada não existe mais — voltando à lista.','err'); c.innerHTML=viewEmpresas(); return; }
@@ -264,7 +310,8 @@ function render(){
   }
   c.innerHTML=viewEmpresas();
 }
-function setUsuario(v){ if(!db.config)db.config={}; db.config.usuario=v; save(); }
+// FASE 04 · 4.6 — `setUsuario` foi REMOVIDA. O nome de quem fecha o mês deixou
+// de ser um <input> livre e passou a ser a identidade autenticada.
 
 /* ---------- CADASTROS › EMPRESAS ---------- */
 function empresasFiltradas(){
@@ -413,13 +460,13 @@ function drFechamentoBar(e){
   const comp=state.comp, tri=compIsTri(comp), fechado=compFechado(e,state.ano,comp);
   const st = fechado?'FECHADO':(tri?'AGUARDANDO OS 3 MESES':'ABERTO');
   return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    ${!tri?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:''}
+    ${!tri?(can('fechar')?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:`<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`):''}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${compLabel(comp)}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st}</div></div>
     <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
   </div></div>`;
 }
-function toggleFechamentoComp(){ const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem}); save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }
+function toggleFechamentoComp(){ if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return; const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem}); save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }
 function drImpostosTabela(e,l){
   const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0);
   const rows=impCalc.linhas.map(x=>{ const k=DR_IMP_KEYS[(x.nome||'').toUpperCase()]; const man=k&&Number(l[k])>0; return {nome:x.nome, aliquota:x.aliquota, valor: man?Number(l[k]):x.valor, manual:!!man}; });
@@ -568,11 +615,13 @@ function salvarImpostos(){ db.config.impostos=coletarImpostos(); save(); closePo
 
 /* ---------- FECHAMENTO ---------- */
 function fmtDT(iso){ if(!iso)return ''; const d=new Date(iso); return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
-function usuarioAtual(){ return (db.config&&db.config.usuario&&db.config.usuario.trim())||''; }
+// FASE 04 · 4.6 — vem da sessão, não de `db.config.usuario`. Antes qualquer um
+// digitava qualquer nome no campo da barra lateral e "fechava" como outra pessoa.
+function usuarioAtual(){ return (AUTH.nome&&String(AUTH.nome).trim())||''; }
 function fechamentoBar(e){
   const l=getLancRO(e,state.ano,state.mes); const f=l.fechamento||{}; const fechado=!!f.fechado;
   return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    <button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamento()" title="${fechado?'Reabrir':'Marcar fechamento realizado'}">${fechado?'↺ Reabrir':'✓ Fechar'}</button>
+    ${can('fechar')?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamento()" title="${fechado?'Reabrir':'Marcar fechamento realizado'}">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:`<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${MESES[state.mes]}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${fechado?'FECHADO':'ABERTO'}${f.em?` <span style="font-weight:400;color:var(--muted);font-size:11px">· ${fmtDT(f.em)}${f.por?(' por '+esc(f.por)):''}</span>`:''}</div></div>
     <div style="margin-left:auto;display:flex;gap:8px">
@@ -582,9 +631,9 @@ function fechamentoBar(e){
   </div></div>`;
 }
 function toggleFechamento(){
+  if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return;
   const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes); if(!l.fechamento)l.fechamento={fechado:false,log:[]};
   const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString();
-  if(!f.fechado && !usuarioAtual()){ toast('Dica: preencha "Seu nome" na barra lateral para registrar quem fechou.'); }
   f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
   save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok');
 }
@@ -1399,7 +1448,7 @@ function aplicarBackup(d, desfazivel){
   db=d; migrarDB();
   if(!save()) return;                    // gravação falhou: o aviso já foi dado
   state.empId=null; state.nav='cad-empresas';
-  const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual();
+  sincronizarCampoUsuario();
   renderSideNav(); renderTop(); render();
   toast(desfazivel?'Backup restaurado ✓ — dá para desfazer':'Backup restaurado ✓','ok');
 }
@@ -1507,5 +1556,7 @@ function applyCandidates(){ const e=getEmp(),l=getLanc(e,state.ano,state.mes); l
 function toggleRaw(){ const c=$('#rawCard'); const show=c.style.display==='none'; c.style.display=show?'block':'none'; if(show)$('#rawText').textContent=lastRaw; }
 
 /* ============================ INIT ============================ */
-load(); instalarDelegacao(); renderSideNav(); stamp(); { const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); } renderTop(); render();
+// FASE 04 — nada é renderizado antes de authInit decidir se há sessão. Não
+// existe caminho que chegue à tela do app sem passar por aqui.
+load(); instalarDelegacao(); authInit();
 window.addEventListener('beforeunload',()=>{ if(dirty){ collectLancInto(); save(); } });

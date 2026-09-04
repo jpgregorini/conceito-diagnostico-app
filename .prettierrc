@@ -5,8 +5,8 @@
   "endOfLine": "lf",
   "overrides": [
     {
-      "comment": "app.js tem linhas de até 638 caracteres. Reformatar com largura curta destruiria o diff das fases 02+. Hoje o arquivo está no .prettierignore; este override é o contrato de quando sair de lá.",
-      "files": "src/**/*.js",
+      "comment": "app.js tem linhas de até 638 caracteres, e security/ foi escrito no mesmo estilo para não destoar dele. Reformatar com largura curta destruiria o diff das fases 02+. app.js está no .prettierignore; este override é o contrato de quando sair de lá. src/auth/ (fase 04) é código novo, sem esse compromisso: usa os 100 do padrão.",
+      "files": ["src/app.js", "src/security/*.js"],
       "options": { "printWidth": 700 }
     }
   ]

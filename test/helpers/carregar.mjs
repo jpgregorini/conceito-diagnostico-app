@@ -44,7 +44,14 @@ export function carregar(relativos, extras = {}) {
     ].map((m) => m[1]);
     const epilogo = nomes.length ? `\n;({${nomes.join(',')}});` : '';
     const colhido = runInNewContext(codigo + epilogo, sandbox, { filename: rel });
-    if (colhido) Object.assign(lexicos, colhido);
+    if (colhido) {
+      Object.assign(lexicos, colhido);
+      // E devolve ao sandbox, para que o PRÓXIMO arquivo enxergue o que este
+      // declarou — é assim que o navegador vê, já que o build concatena tudo
+      // num <script> só. Sem isto, src/auth/guard.js não acharia o `AUTH`
+      // declarado em src/auth/session.js.
+      Object.assign(sandbox, colhido);
+    }
   }
   return Object.assign(Object.create(null), sandbox, lexicos);
 }

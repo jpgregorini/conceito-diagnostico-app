@@ -77,6 +77,219 @@
       "funcoesRemovidas": [],
       "onclickDelta": -10,
       "onclickMotivo": "2.1 — 8 pontos com id interpolado viram data-act, mais os 2 handlers inline de event.stopPropagation() que bloqueariam a delegação (-11); 2.2 acrescenta o botão Desfazer restauração (+1)."
+    },
+    "04": {
+      "titulo": "Autenticação",
+      "funcoesAdicionadas": [
+        {
+          "nome": "configApp",
+          "motivo": "4.1 — lê window.__DIAG_CONFIG__, injetado pelo build por ambiente"
+        },
+        {
+          "nome": "configValida",
+          "motivo": "4.1 — sem URL/chave o app para; é o que impede o fallback para modo local"
+        },
+        {
+          "nome": "cliente",
+          "motivo": "4.2 — cria o cliente Supabase uma vez; ninguém mais toca em createClient"
+        },
+        {
+          "nome": "traduzErro",
+          "motivo": "4.2 — mensagens do GoTrue chegam em inglês; traduzidas na fachada"
+        },
+        {
+          "nome": "getSession",
+          "motivo": "4.2 — fachada de sessão"
+        },
+        {
+          "nome": "signIn",
+          "motivo": "4.2 — fachada de login"
+        },
+        {
+          "nome": "signOut",
+          "motivo": "4.2 — fachada de logout, limpa o storage mesmo com a rede caída"
+        },
+        {
+          "nome": "requestPasswordReset",
+          "motivo": "4.2 — dispara o e-mail de recuperação"
+        },
+        {
+          "nome": "updatePassword",
+          "motivo": "4.2 — troca de senha, valida o mínimo antes do round-trip"
+        },
+        {
+          "nome": "senhaFraca",
+          "motivo": "4.3 — política de senha do cliente, espelho da do servidor"
+        },
+        {
+          "nome": "currentUser",
+          "motivo": "4.2 — resolve {id,nome,email,papel} em profiles; ativo=false é ausência de acesso"
+        },
+        {
+          "nome": "marcarAtividade",
+          "motivo": "4.8 — reinicia o relógio de inatividade"
+        },
+        {
+          "nome": "vigiarInatividade",
+          "motivo": "4.8 — instala os listeners de atividade"
+        },
+        {
+          "nome": "pararVigilancia",
+          "motivo": "4.8 — desarma o relógio no logout"
+        },
+        {
+          "nome": "can",
+          "motivo": "4.4 — tabela única de permissão, no lugar dos seis monkey patches da variante"
+        },
+        {
+          "nome": "navPermitido",
+          "motivo": "4.4 — permissão de navegação"
+        },
+        {
+          "nome": "exigir",
+          "motivo": "4.4 — guard com aviso, para os pontos de ação"
+        },
+        {
+          "nome": "overlay",
+          "motivo": "4.3 — acessa o #authOverlay"
+        },
+        {
+          "nome": "pintarAuth",
+          "motivo": "4.3 — desenha uma tela dentro do overlay"
+        },
+        {
+          "nome": "fecharAuth",
+          "motivo": "4.3 — esconde o overlay quando entra"
+        },
+        {
+          "nome": "msgAuth",
+          "motivo": "4.3 — mensagem de status das telas de auth, sempre por esc()"
+        },
+        {
+          "nome": "logoAuth",
+          "motivo": "4.3 — reaproveita o símbolo #conceitoLogo nas telas de auth"
+        },
+        {
+          "nome": "authInit",
+          "motivo": "4.5 — entrada do app; substitui o bootstrap direto"
+        },
+        {
+          "nome": "bootApp",
+          "motivo": "4.5 — monta a tela depois que a identidade está resolvida"
+        },
+        {
+          "nome": "authBadge",
+          "motivo": "4.3 — badge com nome, papel, trocar senha e sair"
+        },
+        {
+          "nome": "sincronizarCampoUsuario",
+          "motivo": "4.6 — o campo 'Seu nome' passa a espelhar a sessão, em readOnly"
+        },
+        {
+          "nome": "logout",
+          "motivo": "4.5 — encerra a sessão e reseta state.comp e state.view, que a variante não conhecia"
+        },
+        {
+          "nome": "showErroConfig",
+          "motivo": "4.1 — tela de 'Sistema não configurado'"
+        },
+        {
+          "nome": "showLogin",
+          "motivo": "4.3 — tela de login"
+        },
+        {
+          "nome": "showEsqueci",
+          "motivo": "4.3 — tela de recuperação de senha"
+        },
+        {
+          "nome": "showNovaSenha",
+          "motivo": "4.3 — tela de definir nova senha, vinda do link do e-mail"
+        },
+        {
+          "nome": "campoSenha",
+          "motivo": "4.3 — campo de senha com medidor, usado em três telas"
+        },
+        {
+          "nome": "focarEm",
+          "motivo": "4.3 — foco no primeiro campo de cada tela"
+        },
+        {
+          "nome": "pintarForca",
+          "motivo": "4.3 — medidor de força de senha"
+        },
+        {
+          "nome": "doLogin",
+          "motivo": "4.3 — ação de entrar"
+        },
+        {
+          "nome": "doEsqueci",
+          "motivo": "4.3 — ação de pedir recuperação; resposta igual para e-mail existente ou não"
+        },
+        {
+          "nome": "doNovaSenha",
+          "motivo": "4.3 — ação de definir a senha nova"
+        },
+        {
+          "nome": "abrirTrocarSenha",
+          "motivo": "4.3 — 'trocar minha senha' do usuário logado"
+        },
+        {
+          "nome": "doTrocarSenha",
+          "motivo": "4.3 — ação de trocar a própria senha"
+        },
+        {
+          "nome": "viewUsuarios",
+          "motivo": "4.7 — tela de administração de usuários; sem botão de excluir, de propósito"
+        },
+        {
+          "nome": "carregarUsuarios",
+          "motivo": "4.7 — lê profiles; a RLS é quem decide o que volta"
+        },
+        {
+          "nome": "novoUsuario",
+          "motivo": "4.7 — formulário de novo usuário"
+        },
+        {
+          "nome": "salvarNovoUsuario",
+          "motivo": "4.7 — chama a Edge Function admin-create-user; service_role nunca no frontend"
+        },
+        {
+          "nome": "mudarPapel",
+          "motivo": "4.7 — promove/rebaixa via RPC admin_definir_papel"
+        },
+        {
+          "nome": "mudarAtivo",
+          "motivo": "4.7 — desativa/reativa via RPC admin_definir_ativo"
+        },
+        {
+          "nome": "chamarAdminRPC",
+          "motivo": "4.7 — chamada única às funções de admin do banco"
+        },
+        {
+          "nome": "despacharEnter",
+          "motivo": "4.3 — Enter nos campos de auth, por delegação (data-enter)"
+        },
+        {
+          "nome": "despacharForca",
+          "motivo": "4.3 — repinta o medidor de senha, por delegação (data-forca)"
+        },
+        {
+          "nome": "navGrupos",
+          "motivo": "4.5 — monta os grupos da nav já filtrados; o grupo Administração entra aqui, não por override"
+        },
+        {
+          "nome": "erroDaFuncao",
+          "motivo": "4.7 — abre o corpo da resposta da Edge Function; sem isso todo erro dela vira a mesma frase em inglês do supabase-js"
+        }
+      ],
+      "funcoesRemovidas": [
+        {
+          "nome": "setUsuario",
+          "motivo": "4.6 — o nome de quem fecha o mês deixou de ser um <input> livre. Vem da sessão; a função não tem mais o que fazer."
+        }
+      ],
+      "onclickDelta": 0,
+      "onclickMotivo": "Nenhum handler inline novo. As telas de auth e a de usuários usam data-act/data-enter, a delegação instalada na fase 02. Os dois onclick de fechamento continuam existindo no fonte — passaram a ser emitidos condicionalmente por can('fechar')."
     }
   }
 }
