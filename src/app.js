@@ -1,0 +1,1360 @@
+/* ============================ CONFIG ============================ */
+if(window.pdfjsLib){ try{ var _wc=document.getElementById('pdfWorkerCode').textContent; var _wb=new Blob([_wc],{type:'application/javascript'}); pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(_wb); }catch(e){ pdfjsLib.GlobalWorkerOptions.workerSrc=''; } }
+const MESES=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
+const MESES_ABR=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+const DB_KEY='diagnosticoSimplesDB_v1';
+const CUSTOS=[['compras','COMPRAS'],['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssProLabore','INSS PRÓ-LABORE'],['irrfProLabore','IRRF PRÓ-LABORE'],['simples','SIMPLES'],['aluguel','ALUGUEL'],['outrasDespesas','OUTRAS DESPESAS'],['distribuicaoLucros','DISTRIBUIÇÃO DE LUCROS']];
+const COMPOSICAO=[['valorDeclarado','VALOR DECLARADO'],['receitasCartao','RECEITAS DE CARTÃO'],['receitasNotasSaida','RECEITAS DE NOTAS SAÍDA'],['receitaPix','RECEITA COM PIX'],['comprasForaEstado','COMPRAS FORA DO ESTADO'],['difalPago','DIFAL PAGO'],['rbt12','RBT 12'],['rbt12Proporcional','RBT 12 PROPORCIONAL'],['plataformaVenda','PLATAFORMA DE VENDA']];
+const CC=['#4472C4','#ED7D31','#A5A5A5','#FFC000','#5B9BD5','#70AD47','#264478','#9E480E'];
+
+let db={empresas:[]};
+let state={nav:'cad-empresas', empId:null, view:'painel', ano:new Date().getFullYear(), mes:new Date().getMonth(), comp:'m'+new Date().getMonth(), gAno:new Date().getFullYear(), gMes:new Date().getMonth(), filtro:{nome:'',codigo:'',resp:'',status:'',ativo:''}, diagBusca:'', navOpen:{'Cadastros':true,'Diagnósticos':true,'Gestão':true}};
+const TRIMESTRES={t1:[0,1,2],t2:[3,4,5],t3:[6,7,8],t4:[9,10,11]};
+const TRI_LABEL={t1:'1º TRIMESTRE',t2:'2º TRIMESTRE',t3:'3º TRIMESTRE',t4:'4º TRIMESTRE'};
+function compIsTri(c){ return typeof c==='string' && c[0]==='t'; }
+function compMonths(c){ return compIsTri(c) ? TRIMESTRES[c] : [ (typeof c==='string'?+c.slice(1):c) ]; }
+function compLabel(c){ return compIsTri(c) ? TRI_LABEL[c] : MESES[compMonths(c)[0]]; }
+function compFechado(e,ano,c){ return compMonths(c).every(m=>{ const l=getLancRO(e,ano,m); return l.fechamento && l.fechamento.fechado; }); }
+
+/* ============================ PERSIST ============================ */
+function load(){ try{const r=localStorage.getItem(DB_KEY); if(r)db=JSON.parse(r);}catch(e){console.error(e);} if(!db.empresas)db.empresas=[]; if(!db.config)db.config={}; migrarDB(); }
+function migrarDB(){ (db.empresas||[]).forEach(e=>{ if(e.codigo===undefined)e.codigo=''; if(e.responsavel===undefined)e.responsavel=''; if(e.ativo===undefined)e.ativo=true; if(!e.lancamentos)e.lancamentos={}; }); if(!db.config)db.config={};
+  if(!db.config.impostos)db.config.impostos=[{nome:'PIS',aliquota:0.0165},{nome:'COFINS',aliquota:0.076},{nome:'IRPJ',aliquota:0.15},{nome:'CSLL',aliquota:0.09},{nome:'IPI',aliquota:0},{nome:'ICMS',aliquota:0.18}];
+  // Migração ICMS: dados antigos gravavam creditoICMS (total das entradas). Passa a ser creditoICMSmes (operacional = total − rem/devol) e recalcula a apuração.
+  (db.empresas||[]).forEach(e=>{ const dem=e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional'&&e.regimeFiscal!=='MEI'; Object.values(e.lancamentos||{}).forEach(l=>{ if(l.creditoICMSmes==null && l.creditoICMS!=null){ l.creditoICMSmes=Math.max(0,(Number(l.creditoICMS)||0)-(Number(l.creditoIcmsRemDevol)||0)); delete l.creditoICMS; } }); if(dem){ const anos=new Set(); Object.keys(e.lancamentos||{}).forEach(k=>anos.add(+k.slice(0,4))); anos.forEach(a=>recalcSaldoICMS(e,a)); } }); }
+// Cálculo de impostos por CARGA TRIBUTÁRIA (aba "Calculo débitos"): valor = base × alíquota, base = (receita×%carga) / Σalíquotas
+function impostosCalc(receita, cargaPct, impostos){
+  impostos=impostos||(db.config&&db.config.impostos)||[];
+  const somaAliq=impostos.reduce((a,b)=>a+(Number(b.aliquota)||0),0);
+  const totalCarga=(Number(receita)||0)*(Number(cargaPct)||0);
+  const base= somaAliq>0 ? totalCarga/somaAliq : 0;
+  const linhas=impostos.map(imp=>({nome:imp.nome, aliquota:Number(imp.aliquota)||0, valor: base*(Number(imp.aliquota)||0)}));
+  return {totalCarga, base, somaAliq, linhas, total: linhas.reduce((a,b)=>a+b.valor,0)};
+}
+function save(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); stamp(); }
+function stamp(){ document.getElementById('stamp').textContent='Salvo local · '+db.empresas.length+' empresa(s)'; }
+function uid(){ return 'e'+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3); }
+
+/* ============================ HELPERS ============================ */
+const $=s=>document.querySelector(s);
+function fmtBRL(n){ n=Number(n)||0; return n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}); }
+function fmtNum(n){ n=Number(n)||0; return n.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+function fmtPct(n){ n=Number(n)||0; return (n*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%'; }
+function fmtK(n){ n=Number(n)||0; const a=Math.abs(n); if(a>=1e6)return (n/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})+'M'; if(a>=1000)return (n/1000).toLocaleString('pt-BR',{maximumFractionDigits:0})+'k'; return n.toLocaleString('pt-BR',{maximumFractionDigits:0}); }
+function parseNum(v){ if(typeof v==='number')return v; if(!v)return 0; return Number(String(v).replace(/[R$\s.]/g,'').replace(',','.'))||0; }
+function toast(msg,type){ const t=$('#toast'); t.textContent=msg; t.className='toast show '+(type||''); setTimeout(()=>t.className='toast',2800); }
+function getEmp(){ return db.empresas.find(e=>e.id===state.empId); }
+function keyMes(a,m){ return a+'-'+String(m+1).padStart(2,'0'); }
+function emptyLanc(){ const o={obs:'',estadoCompra:'',aliquotaSimplesInf:'',quantFuncionarios:0,funcionarios:0,socios:0,bancos:[]}; CUSTOS.forEach(([k])=>o[k]=0); COMPOSICAO.forEach(([k])=>o[k]=0); o.receitas=0; return o; }
+function getLanc(emp,a,m){ if(!emp.lancamentos)emp.lancamentos={}; const k=keyMes(a,m); if(!emp.lancamentos[k])emp.lancamentos[k]=emptyLanc(); return emp.lancamentos[k]; }
+function getLancRO(e,a,m){ return (e.lancamentos||{})[keyMes(a,m)]||emptyLanc(); }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ============================ CÁLCULOS ============================ */
+function calc(l, meta){
+  meta=(meta==null?0.5:meta);
+  const receitas=Number(l.receitas)||0;
+  let totalDesp=0; CUSTOS.forEach(([k])=>totalDesp+=Number(l[k])||0);
+  const lucro=receitas-totalDesp;
+  const aliquota= receitas>0 ? (Number(l.simples)||0)/receitas : 0;
+  const pctCompras= receitas>0 ? (Number(l.compras)||0)/receitas : 0;
+  const difPct= meta - pctCompras;
+  const difRs= receitas*meta - (Number(l.compras)||0);
+  const recomendacao= difRs>0 ? 'COMPRAR' : 'VENDER';
+  const analise= lucro>0 ? 'LUCRO FISCAL' : 'PREJUÍZO FISCAL';
+  const aliquotaSuspeita = (Number(l.simples)||0)>0 && receitas>0 && aliquota>0.33; // teto real do Simples ~33%
+  return {receitas,totalDesp,lucro,aliquota,pctCompras,difPct,difRs,recomendacao,analise,aliquotaSuspeita};
+}
+function yearRows(e,ano){ const a=[]; for(let m=0;m<12;m++)a.push(calc(getLancRO(e,ano,m),e.metaComprasPct)); return a; }
+function sum(arr){ return arr.reduce((a,b)=>a+(Number(b)||0),0); }
+
+/* ============================ SVG CHARTS ============================ */
+function niceMax(v){ if(v<=0)return 1; const p=Math.pow(10,Math.floor(Math.log10(v))); const n=v/p; let m; if(n<=1)m=1;else if(n<=2)m=2;else if(n<=2.5)m=2.5;else if(n<=5)m=5;else m=10; return m*p; }
+function svgBarChart(labels, series, fmt){
+  // series: [{name,data,color}] ; grouped vertical bars (supports negatives)
+  const W=520,H=290,padL=52,padR=14,padT=16,padB=52;
+  const pw=W-padL-padR, ph=H-padT-padB;
+  const all=series.flatMap(s=>s.data.map(Number));
+  let maxV=Math.max(0,...all), minV=Math.min(0,...all);
+  maxV=niceMax(maxV||1); minV=minV<0?-niceMax(-minV):0;
+  const range=(maxV-minV)||1;
+  const Y=v=>padT+ph*(1-(v-minV)/range);
+  const n=labels.length, gw=pw/n, gap=gw*0.16, iw=gw-gap*2, bw=iw/series.length;
+  let g='';
+  for(let t=0;t<=4;t++){ const val=minV+range*t/4; const y=Y(val); g+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e8edf3"/><text x="${padL-6}" y="${y+3}" text-anchor="end" font-size="9" fill="#8a97a8">${fmt==='pct'?(val*100).toFixed(0)+'%':fmtK(val)}</text>`; }
+  const y0=Y(0);
+  labels.forEach((lb,i)=>{
+    const gx=padL+i*gw+gap;
+    series.forEach((s,si)=>{
+      const v=Number(s.data[i])||0; const yv=Y(v); const x=gx+si*bw;
+      const top=Math.min(yv,y0), hh=Math.abs(yv-y0);
+      g+=`<rect x="${x+1}" y="${top}" width="${bw-2}" height="${Math.max(0,hh)}" fill="${s.color}" rx="1.5"><title>${esc(lb)} · ${esc(s.name)}: ${fmt==='pct'?fmtPct(v):fmtBRL(v)}</title></rect>`;
+    });
+    g+=`<text x="${padL+i*gw+gw/2}" y="${H-padB+15}" text-anchor="middle" font-size="9" fill="#6b7a8d">${esc(lb)}</text>`;
+  });
+  g+=`<line x1="${padL}" y1="${y0}" x2="${W-padR}" y2="${y0}" stroke="#b9c4d1"/>`;
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg></div>`+legend(series);
+}
+function svgLineChart(labels, data, color, fmt){
+  const W=520,H=290,padL=52,padR=14,padT=16,padB=52;
+  const pw=W-padL-padR, ph=H-padT-padB;
+  const dd=data.map(Number);
+  let maxV=Math.max(0,...dd), minV=Math.min(0,...dd);
+  maxV=niceMax(maxV||1); minV=minV<0?-niceMax(-minV):0;
+  const range=(maxV-minV)||1;
+  const Y=v=>padT+ph*(1-(v-minV)/range);
+  const n=labels.length, step=pw/Math.max(1,n-1);
+  let g='';
+  for(let t=0;t<=4;t++){ const val=minV+range*t/4; const y=Y(val); g+=`<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#e8edf3"/><text x="${padL-6}" y="${y+3}" text-anchor="end" font-size="9" fill="#8a97a8">${fmt==='pct'?(val*100).toFixed(0)+'%':fmtK(val)}</text>`; }
+  const pts=dd.map((v,i)=>[padL+i*step,Y(v)]);
+  g+=`<polyline fill="none" stroke="${color}" stroke-width="2.5" points="${pts.map(p=>p.join(',')).join(' ')}"/>`;
+  pts.forEach((p,i)=>{ g+=`<circle cx="${p[0]}" cy="${p[1]}" r="3.2" fill="#fff" stroke="${color}" stroke-width="2"><title>${esc(labels[i])}: ${fmt==='pct'?fmtPct(dd[i]):fmtBRL(dd[i])}</title></circle>`; g+=`<text x="${p[0]}" y="${H-padB+15}" text-anchor="middle" font-size="9" fill="#6b7a8d">${esc(labels[i])}</text>`; });
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg></div>`;
+}
+function svgPieChart(items, fmt){
+  // items: [{label,value}]
+  const W=520,H=280, cx=150,cy=140,r=104;
+  const tot=items.reduce((a,b)=>a+Math.abs(Number(b.value)||0),0)||1;
+  let ang=-Math.PI/2, g='';
+  g+=`<ellipse cx="${cx}" cy="${cy+r*0.16}" rx="${r}" ry="${r*0.5}" fill="#000" opacity="0.06"/>`;
+  items.forEach((it,i)=>{
+    const val=Math.abs(Number(it.value)||0); const frac=val/tot; const a2=ang+frac*2*Math.PI; const col=CC[i%CC.length];
+    if(frac>=0.9999){ g+=`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}" stroke="#fff" stroke-width="2"/>`; }
+    else if(frac>0){ const x1=cx+r*Math.cos(ang),y1=cy+r*Math.sin(ang),x2=cx+r*Math.cos(a2),y2=cy+r*Math.sin(a2),large=frac>0.5?1:0;
+      g+=`<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${col}" stroke="#fff" stroke-width="2"><title>${esc(it.label)}: ${fmt==='pct'?fmtPct(it.value):fmtBRL(it.value)}</title></path>`;
+      if(frac>0.05){ const mid=(ang+a2)/2, lx=cx+r*0.62*Math.cos(mid), ly=cy+r*0.62*Math.sin(mid); g+=`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${(frac*100).toFixed(0)}%</text>`; } }
+    ang=a2;
+  });
+  // legend at right
+  let ly=54; items.forEach((it,i)=>{ const col=CC[i%CC.length]; const v=fmt==='pct'?fmtPct(it.value):fmtBRL(it.value); g+=`<rect x="300" y="${ly}" width="12" height="12" rx="2" fill="${col}"/><text x="318" y="${ly+10}" font-size="11" fill="#33475b" font-weight="600">${esc(it.label)}</text><text x="318" y="${ly+24}" font-size="10.5" fill="#6b7a8d">${v}</text>`; ly+=42; });
+  return `<div class="chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">${g}</svg></div>`;
+}
+function legend(series){ return `<div class="legend">${series.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>`; }
+function chartCard(title, svg){ return `<div class="card"><div class="body"><div class="chartttl">${title}</div>${svg}</div></div>`; }
+
+/* ============================ EMP LIST ============================ */
+function renderEmpList(){ renderSideNav(); }
+/* ---------- NAV / ROTEAMENTO ---------- */
+const TABS=[{v:'painel',lab:'Painel do mês'},{v:'anual',lab:'Painel anual'},{v:'lancamento',lab:'Lançamento'},{v:'historico',lab:'Histórico'},{v:'pdf',lab:'Importar PDF'},{v:'cadastro',lab:'Cadastro'}];
+const NAVDEF=[
+  {t:'Cadastros', items:[{n:'cad-empresas',ic:'🏢',lab:'Empresas'}]},
+  {t:'Diagnósticos', items:[{n:'diag-simples',ic:'📊',lab:'Simples Nacional'},{n:'diag-demais',ic:'📈',lab:'Demais Regimes'}]},
+  {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'}]},
+];
+function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
+function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=NAVDEF.map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
+function goNav(n){ state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }
+async function pdfText(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let t=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); t+=c.items.map(i=>i.str).join(' ')+'\n'; } return t; }
+function regimeDaNav(){ return state.nav==='diag-demais'?'demais':'simples'; }
+function abrirDiag(id){ state.empId=id; state.view='painel'; renderTop(); render(); }
+function abrirCadastro(id){ state.empId=id; renderTop(); render(); }
+function voltarLista(){ state.empId=null; renderTop(); render(); }
+function setView(v){ state.view=v; renderTop(); render(); }
+function setTop(e){ renderTop(); }
+function renderTop(){
+  const tabs=$('#tabs'), e=getEmp();
+  if(state.nav&&state.nav.indexOf('diag')===0 && e){
+    $('#tbTitle').textContent=e.razaoSocial||'(sem nome)';
+    $('#tbSub').textContent=(e.codigo?('Cód. '+e.codigo+' · '):'')+(e.cnpj||'sem CNPJ')+(e.regimeFiscal?' · '+e.regimeFiscal:'');
+    tabs.style.display='flex';
+    const dem=state.nav==='diag-demais';
+    if(dem && state.view==='historico') state.view='anual'; // Demais Regimes não tem aba Histórico (era igual ao Dashboard anual)
+    const tabsView=dem?TABS.filter(t=>t.v!=='historico'):TABS;
+    tabs.innerHTML=tabsView.map(t=>`<button class="tab ${state.view===t.v?'active':''}" onclick="setView('${t.v}')">${t.lab}</button>`).join('')+`<button class="tab" style="color:var(--muted)" onclick="voltarLista()">✕ Trocar empresa</button>`;
+  }else{
+    tabs.style.display='none';
+    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência']};
+    const m=map[state.nav]||['Diagnóstico Conceito',''];
+    $('#tbTitle').textContent=m[0]; $('#tbSub').textContent=m[1];
+  }
+}
+function render(){
+  const c=$('#content');
+  if(state.nav==='cad-empresas'){ c.innerHTML = state.empId ? viewCadastro() : viewEmpresas(); if(state.empId)initCadPdf(); return; }
+  if(state.nav==='gestao'){ c.innerHTML=viewGestao(); return; }
+  if(state.nav&&state.nav.indexOf('diag')===0){
+    if(!state.empId){ c.innerHTML=viewDiagHome(); return; }
+    const mapS={painel:viewPainel,anual:viewAnual,lancamento:viewLancamento,historico:viewHistorico,pdf:viewPDF,cadastro:viewCadastro};
+    const mapD={painel:viewDemaisPainel,anual:viewDemaisHistorico,lancamento:viewDemaisLancamento,historico:viewDemaisHistorico,pdf:viewPDF,cadastro:viewCadastro};
+    const map=(state.nav==='diag-demais')?mapD:mapS;
+    const fn=map[state.view]||map.painel;
+    c.innerHTML=fn(); if(state.view==='pdf')initDrop(); if(state.view==='cadastro')initCadPdf(); return;
+  }
+  c.innerHTML=viewEmpresas();
+}
+function setUsuario(v){ if(!db.config)db.config={}; db.config.usuario=v; save(); }
+
+/* ---------- CADASTROS › EMPRESAS ---------- */
+function empresasFiltradas(){
+  const f=state.filtro;
+  return db.empresas.filter(e=>{
+    if(f.nome && !((e.razaoSocial||'').toLowerCase().includes(f.nome.toLowerCase())||(e.cnpj||'').includes(f.nome)))return false;
+    if(f.codigo && !String(e.codigo||'').toLowerCase().includes(f.codigo.toLowerCase()))return false;
+    if(f.resp && (e.responsavel||'')!==f.resp)return false;
+    if(f.ativo==='1' && e.ativo===false)return false;
+    if(f.ativo==='0' && e.ativo!==false)return false;
+    return true;
+  }).sort((a,b)=>String(a.codigo||'zzz').localeCompare(String(b.codigo||'zzz'),'pt',{numeric:true}));
+}
+function responsaveis(){ return [...new Set(db.empresas.map(e=>e.responsavel).filter(Boolean))].sort(); }
+function setFiltro(k,v){ state.filtro[k]=v; render(); }
+function viewEmpresas(){
+  const list=empresasFiltradas(); const resps=responsaveis(); const f=state.filtro;
+  const base=db.empresas.filter(e=>{
+    if(f.nome && !((e.razaoSocial||'').toLowerCase().includes(f.nome.toLowerCase())||(e.cnpj||'').includes(f.nome)))return false;
+    if(f.codigo && !String(e.codigo||'').toLowerCase().includes(f.codigo.toLowerCase()))return false;
+    if(f.resp && (e.responsavel||'')!==f.resp)return false;
+    return true;
+  });
+  const nAtiv=base.filter(e=>e.ativo!==false).length, nInat=base.filter(e=>e.ativo===false).length, nTot=base.length;
+  return `<div class="toolbar">
+    <div class="field grow"><label>Buscar (nome ou CNPJ)</label><div class="search-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input value="${esc(state.filtro.nome)}" oninput="setFiltro('nome',this.value)" placeholder="Buscar empresa..."></div></div>
+    <div class="field"><label>Código</label><input value="${esc(state.filtro.codigo)}" oninput="setFiltro('codigo',this.value)" placeholder="Cód." style="width:110px"></div>
+    <div class="field"><label>Responsável</label><select onchange="setFiltro('resp',this.value)"><option value="">Todos</option>${resps.map(r=>`<option ${state.filtro.resp===r?'selected':''}>${esc(r)}</option>`).join('')}</select></div>
+    <div class="acts"><button class="btn" onclick="newEmpresa()">+ Nova</button><button class="btn out" onclick="newEmpresaPDF()">📄 Via PDF</button><button class="btn out" onclick="newEmpresaCNPJ()">🔎 Por CNPJ</button></div>
+  </div>
+  <div class="chips">
+    <div class="chip ${!f.ativo?'active':''}" onclick="setFiltro('ativo','')">Todas <span class="n">${nTot}</span></div>
+    <div class="chip c-green ${f.ativo==='1'?'active':''}" onclick="setFiltro('ativo','1')">Ativas <span class="n">${nAtiv}</span></div>
+    <div class="chip c-gray ${f.ativo==='0'?'active':''}" onclick="setFiltro('ativo','0')">Inativas <span class="n">${nInat}</span></div>
+  </div>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>CNPJ</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.length?list.map(e=>{ const at=e.ativo!==false; return `<tr class="clik" onclick="abrirCadastro('${e.id}')">
+      <td style="font-weight:700">${esc(e.codigo||'—')}</td>
+      <td style="text-align:left"><div style="font-weight:600">${esc(e.razaoSocial||'(sem nome)')}</div><div style="font-size:11px;color:var(--muted)">${esc(e.regimeFiscal||'')}${e.responsavel?(' · '+esc(e.responsavel)):''}</div></td>
+      <td>${esc(e.cnpj||'—')}</td>
+      <td><span class="statusbadge ${at?'st-fechado':'st-vazio'}">${at?'Ativo':'Inativo'}</span></td>
+      <td style="text-align:center" onclick="event.stopPropagation()"><button class="btn out sm" onclick="abrirCadastro('${e.id}')">✎ Ver cadastro</button> <button class="btn sm" onclick="irParaDiag('${e.id}')">📊 Diagnóstico</button></td>
+    </tr>`;}).join(''):`<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px">Nenhuma empresa. Clique em <b>+ Nova</b>, <b>Via PDF</b> ou <b>Por CNPJ</b>.</td></tr>`}
+  </tbody></table></div>`;
+}
+
+/* ---------- DIAGNÓSTICOS › HOME (seletor de empresa) ---------- */
+function setDiagBusca(v){ state.diagBusca=v; const box=document.getElementById('diagList'); if(box)box.innerHTML=diagListHTML(); }
+function diagListHTML(){
+  const reg=regimeDaNav(); const q=(state.diagBusca||'').toLowerCase();
+  const list=db.empresas.filter(e=> reg==='simples' ? (e.regimeFiscal==='Simples Nacional'||!e.regimeFiscal) : (e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional') ).filter(e=>e.razaoSocial)
+    .filter(e=>!q || (e.razaoSocial||'').toLowerCase().includes(q) || (e.cnpj||'').includes(q) || String(e.codigo||'').toLowerCase().includes(q))
+    .sort((a,b)=>String(a.codigo||'zzz').localeCompare(String(b.codigo||'zzz'),'pt',{numeric:true}));
+  if(!list.length)return `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:24px">${db.empresas.length?'Nenhuma empresa encontrada para "'+esc(state.diagBusca)+'".':('Nenhuma empresa '+(reg==='simples'?'no Simples Nacional':'em demais regimes')+'. Cadastre em Cadastros › Empresas.')}</td></tr>`;
+  return list.map(e=>`<tr class="clik" onclick="abrirDiag('${e.id}')">
+    <td style="font-weight:700">${esc(e.codigo||'—')}</td>
+    <td style="text-align:left">${esc(e.razaoSocial)}</td>
+    <td>${esc(e.cnpj||'—')}</td>
+    <td style="text-align:left">${esc(e.responsavel||'—')}</td>
+  </tr>`).join('');
+}
+function viewDiagHome(){
+  const reg=regimeDaNav();
+  return `<div class="card"><div class="head"><h3>${reg==='simples'?'Simples Nacional':'Demais Regimes'} — selecione a empresa</h3></div><div class="body">
+    <div class="field" style="max-width:420px;margin-bottom:14px"><label>Filtrar empresa (nome, CNPJ ou código)</label><div class="search-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input value="${esc(state.diagBusca)}" oninput="setDiagBusca(this.value)" placeholder="Buscar empresa..." autofocus></div></div>
+    <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>CNPJ</th><th>Responsável</th></tr></thead><tbody id="diagList">${diagListHTML()}</tbody></table></div>
+  </div></div>`;
+}
+
+/* ============================ DEMAIS REGIMES (Lucro Presumido/Real) ============================ */
+const DR_CUSTOS=[['compras','COMPRAS'],['iss','ISS'],['icms','ICMS'],['ipi','IPI'],['cofins','COFINS'],['pis','PIS'],['csll','CSLL'],['irpj','IRPJ'],['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssPatronal','INSS PATRONAL'],['aluguel','ALUGUEL'],['distribuicaoLucros','DISTRIBUIÇÃO DE LUCROS'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3']];
+const DR_IMP_KEYS={'PIS':'pis','COFINS':'cofins','IRPJ':'irpj','IR':'irpj','CSLL':'csll','IPI':'ipi','ICMS':'icms','ISS':'iss'};
+function drGetLanc(e,a,m){ if(!e.lancamentos)e.lancamentos={}; const k=keyMes(a,m); if(!e.lancamentos[k])e.lancamentos[k]={}; return e.lancamentos[k]; }
+// Apuração de ICMS mês a mês (saldo credor): saldo anterior = saldo do mês anterior + saldo inicial informado; a transportar = saldo anterior + créditos do mês − débito
+function recalcSaldoICMS(e, ano){
+  if(!e||!e.lancamentos)return;
+  for(let m=0;m<12;m++){
+    const l=drGetLanc(e,ano,m);
+    let ant=0, isImp=false;
+    // implantação (Cadastro): nesta competência o saldo anterior é o saldo credor informado
+    if(e.icmsImplantComp && e.icmsImplantComp===keyMes(ano,m)){ ant=Number(e.icmsImplantValor)||0; isImp=true; }
+    else if((Number(l.icmsSaldoInicial)||0)>0){ ant=Number(l.icmsSaldoInicial)||0; isImp=true; }   // compat campo antigo
+    else {
+      // projeta o saldo SÓ 1 competência à frente e SÓ se o mês anterior estiver FECHADO
+      const prevL = m>0 ? e.lancamentos[keyMes(ano,m-1)] : e.lancamentos[keyMes(ano-1,11)];
+      const prevFechado = prevL && prevL.fechamento && prevL.fechamento.fechado;
+      ant = prevFechado ? (Number(prevL.icmsTransportar)||0) : 0;
+    }
+    const cm=(Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0);  // crédito TOTAL (+ ajustes manuais)
+    const db=(Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0);        // débito TOTAL (+ ajustes manuais)
+    l.icmsSaldoAnt=ant;
+    l.icmsTransportar=ant+cm-db;                 // sempre calcula (para o carry entre meses fechados)
+    l.temApurICMS = isImp || cm>0 || db>0;       // houve apuração de ICMS no mês? (p/ exibição no Painel Anual)
+  }
+}
+function drCalc(e,l){
+  const receita=Number(l.receita)||0;
+  const carga=Number(l.cargaTributaria)||0;
+  const impCalc=impostosCalc(receita, carga);
+  const impMap={}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
+  const val=k=>{ const m=Number(l[k]); if(m)return m; return impMap[k]||0; };
+  const iss=val('iss'),icms=val('icms'),ipi=val('ipi'),cofins=val('cofins'),pis=val('pis'),csll=val('csll'),irpj=val('irpj');
+  const totalImpostos=iss+icms+ipi+cofins+pis+csll+irpj;
+  const folha=(Number(l.fopag)||0)+(Number(l.fgts)||0)+(Number(l.proLabore)||0)+(Number(l.inssPatronal)||0);
+  const outras=(Number(l.aluguel)||0)+(Number(l.distribuicaoLucros)||0)+(Number(l.outrasDespesas2)||0)+(Number(l.outrasDespesas3)||0);
+  const compras=Number(l.compras)||0;
+  const totalDespesas=compras+totalImpostos+folha+outras;
+  const lucro=receita-totalDespesas;
+  const aliqEfetiva= receita>0 ? totalImpostos/receita : 0;
+  const creditoPIS=Number(l.creditoPIS)||0, creditoCOFINS=Number(l.creditoCOFINS)||0, creditoIPI=Number(l.creditoIPI)||0;
+  // Apuração de ICMS
+  const creditoICMSmes=Number(l.creditoICMSmes)||0, creditoIcmsRemDevol=Number(l.creditoIcmsRemDevol)||0;
+  const icmsDebito=Number(l.icmsDebito)||0, icmsDebitoRemessas=Number(l.icmsDebitoRemessas)||0;
+  const outrosCreditosICMS=Number(l.outrosCreditosICMS)||0, outrosDebitosICMS=Number(l.outrosDebitosICMS)||0;   // ajustes manuais (fora do acumulador)
+  const creditoICMStotal=creditoICMSmes+creditoIcmsRemDevol+outrosCreditosICMS;    // crédito TOTAL de ICMS do mês
+  const icmsDebitoTotal=icmsDebito+icmsDebitoRemessas+outrosDebitosICMS;           // débito TOTAL de ICMS do mês
+  const icmsSaldoAnt=(l.icmsSaldoAnt!=null?Number(l.icmsSaldoAnt):Number(l.icmsSaldoInicial))||0;
+  const creditoICMS=icmsSaldoAnt+creditoICMStotal-icmsDebitoTotal;   // ICMS a transportar (saldo credor) = saldo ant. + créditos − débitos
+  const cbs=creditoPIS+creditoCOFINS;
+  const aluguel=Number(l.aluguel)||0, distribuicaoLucros=Number(l.distribuicaoLucros)||0, outrasDespesas2=Number(l.outrasDespesas2)||0, outrasDespesas3=Number(l.outrasDespesas3)||0;
+  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base};
+}
+// Agrega mês OU trimestre (soma dos 3 meses)
+function drCalcComp(e,ano,comp){
+  recalcSaldoICMS(e,ano);
+  const months=compMonths(comp); const parts=months.map(m=>drCalc(e,drGetLanc(e,ano,m)));
+  if(parts.length===1) return parts[0];
+  const keys=['receita','vendas','iss','icms','ipi','cofins','pis','csll','irpj','totalImpostos','folha','outras','aluguel','distribuicaoLucros','outrasDespesas2','outrasDespesas3','compras','totalDespesas','lucro','creditoICMSmes','creditoIcmsRemDevol','creditoICMStotal','outrosCreditosICMS','outrosDebitosICMS','icmsDebito','icmsDebitoRemessas','icmsDebitoTotal','creditoPIS','creditoCOFINS','creditoIPI','cbs','base'];
+  const agg={carga:null}; keys.forEach(k=>agg[k]=parts.reduce((a,p)=>a+(p[k]||0),0));
+  agg.icmsSaldoAnt=parts[0].icmsSaldoAnt||0;                       // saldo anterior = do 1º mês do período
+  agg.creditoICMS=parts[parts.length-1].creditoICMS;              // ICMS a transportar = saldo do último mês (saldo credor, não soma)
+  agg.aliqEfetiva= agg.receita>0 ? agg.totalImpostos/agg.receita : 0;
+  const imps=(db.config&&db.config.impostos)||[]; const linMap={}; parts.forEach(p=>p.impCalc.linhas.forEach(x=>linMap[x.nome]=(linMap[x.nome]||0)+x.valor));
+  agg.impCalc={ linhas: imps.map(im=>({nome:im.nome,aliquota:im.aliquota,valor:linMap[im.nome]||0})), total:agg.totalImpostos, base:agg.base, somaAliq:imps.reduce((a,b)=>a+(b.aliquota||0),0) };
+  return agg;
+}
+const DR_IMPOSTOS7=[['iss','ISS'],['icms','ICMS'],['ipi','IPI'],['cofins','COFINS'],['pis','PIS'],['csll','CSLL'],['irpj','IRPJ']];
+function dr7(r){ return DR_IMPOSTOS7.map(([k,lab])=>({nome:lab,valor:r[k]||0})); }
+function drCompSelector(){
+  const anos=[]; const y=new Date().getFullYear(); for(let a=y+1;a>=y-6;a--)anos.push(a);
+  const opts=[]; for(let m=0;m<12;m++){ opts.push(['m'+m,MESES[m]]); if(m%3===2){ const t='t'+(m/3+1|0); opts.push([t,TRI_LABEL[t]]); } }
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+    <div class="field"><label>Competência</label><select onchange="state.comp=this.value;render()">${opts.map(([v,lab])=>`<option value="${v}" ${state.comp===v?'selected':''} ${compIsTri(v)?'style="font-weight:700"':''}>${lab}</option>`).join('')}</select></div></div>`;
+}
+function drFechamentoBar(e){
+  const comp=state.comp, tri=compIsTri(comp), fechado=compFechado(e,state.ano,comp);
+  const st = fechado?'FECHADO':(tri?'AGUARDANDO OS 3 MESES':'ABERTO');
+  return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    ${!tri?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:''}
+    <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${compLabel(comp)}/${state.ano}</div>
+      <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st}</div></div>
+    <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} onclick="abrirDRE('${e.id}')" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
+  </div></div>`;
+}
+function toggleFechamentoComp(){ const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem}); save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }
+function drImpostosTabela(e,l){
+  const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0);
+  const rows=impCalc.linhas.map(x=>{ const k=DR_IMP_KEYS[(x.nome||'').toUpperCase()]; const man=k&&Number(l[k])>0; return {nome:x.nome, aliquota:x.aliquota, valor: man?Number(l[k]):x.valor, manual:!!man}; });
+  const total=rows.reduce((a,b)=>a+b.valor,0);
+  return `<table class="tbl"><thead><tr><th style="text-align:left">Imposto</th><th>Alíquota</th><th>Valor</th></tr></thead><tbody>
+    ${rows.map(x=>`<tr><td style="text-align:left">${esc(x.nome)}${x.manual?' <span class="badge prej">manual</span>':''}</td><td>${fmtPct(x.aliquota)}</td><td>${fmtBRL(x.valor)}</td></tr>`).join('')}
+    <tr class="total"><td style="text-align:left">TOTAL DE IMPOSTOS</td><td>${fmtPct(impCalc.somaAliq)}</td><td>${fmtBRL(total)}</td></tr>
+  </tbody></table>
+  <div class="hint" style="margin-top:10px">Pela carga: base = (Receita × % carga) ÷ Σ alíquotas = <b>${fmtBRL(impCalc.base)}</b>. Valores marcados <b>manual</b> foram sobrescritos.</div>`;
+}
+const DR_CRED=[['creditoICMS','CRÉDITO DE ICMS'],['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']];
+function viewDemaisLancamento(){
+  const e=getEmp();
+  if(compIsTri(state.comp)){ const r=drCalcComp(e,state.ano,state.comp);
+    return drCompSelector()+drFechamentoBar(e)+`<div class="hint">O <b>${compLabel(state.comp)}</b> é a <b>soma dos 3 meses</b> — os lançamentos são feitos nos meses individuais. Veja o consolidado abaixo ou gere o DRE do trimestre.</div>`+drResumoCard(r);
+  }
+  const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
+  recalcSaldoICMS(e,state.ano);
+  const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
+  return drCompSelector()+drFechamentoBar(e)+
+  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. Use <b>↺ Reabrir</b> acima para editar.</div></div>`
+   :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos. Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
+  <form id="drForm" onsubmit="return false">
+  <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3>${fechado?'':`<button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">⚙ Cadastrar impostos / alíquotas</button>`}</div><div class="body">
+    <div class="grid g4">
+      <div class="field"><label>RECEITA (faturamento)</label><input value="${fmtNum(l.receita)}" data-k="receita" data-money="1" ${oninp} ${ro}></div>
+      <div class="field"><label>% CARGA TRIBUTÁRIA</label><input value="${l.cargaTributaria!=null?(Number(l.cargaTributaria)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-k="cargaTributaria" data-pct="1" placeholder="ex.: 0,33" ${oninp} ${ro}></div>
+    </div>
+  </div></div>
+  <div class="card"><div class="head"><h3>Impostos (pela carga tributária)</h3></div><div class="body"><div id="drImpostos">${drImpostosTabela(e,l)}</div>
+    <div class="sechead">Ajuste manual (opcional — sobrescreve o cálculo)</div>
+    <div class="grid g4">${DR_IMPOSTOS7.map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" placeholder="auto" ${oninp} ${ro}></div>`).join('')}</div>
+  </div></div>
+  <div class="card"><div class="head"><h3>Créditos, Débitos & Apuração de ICMS</h3></div><div class="body">
+    <div class="sechead">Créditos e débitos de ICMS (importados do Resumo por Acumulador)</div>
+    <div class="grid g4">
+      ${[['creditoICMSmes','CRÉDITO ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO ICMS REM./DEVOL.'],['icmsDebito','DÉBITO ICMS (VENDAS)'],['icmsDebitoRemessas','DÉBITO ICMS REM./OUTRAS']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}
+    </div>
+    <div class="sechead">Ajustes manuais de ICMS (valores fora do Resumo por Acumulador)</div>
+    <div class="grid g4">
+      ${[['outrosCreditosICMS','OUTROS CRÉDITOS DE ICMS'],['outrosDebitosICMS','OUTROS DÉBITOS DE ICMS']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" placeholder="digite se houver" ${oninp} ${ro}></div>`).join('')}
+    </div>
+    <div class="sechead">Créditos de PIS / COFINS / IPI</div>
+    <div class="grid g4">
+      ${[['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}
+    </div>
+    <div class="sechead">Apuração de ICMS — saldo credor a transportar</div>
+    <div class="grid g4">
+      <div class="field"><label>SALDO CREDOR MÊS ANTERIOR</label><input id="drIcmsAnt" value="${fmtNum(l.icmsSaldoAnt||0)}" readonly title="Vem do ICMS a transportar apurado no mês anterior (ou da implantação no Cadastro)"></div>
+      <div class="field"><label>(+) CRÉDITOS DE ICMS DO MÊS</label><input id="drIcmsCred" value="${fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0))}" readonly></div>
+      <div class="field"><label>(−) DÉBITO DE ICMS DO MÊS</label><input id="drIcmsDeb" value="${fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0))}" readonly></div>
+      <div class="field"><label>= ICMS A TRANSPORTAR</label><input id="drIcmsTransp" value="${fmtNum(l.icmsTransportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
+    </div>
+    <div class="hint" style="margin-top:10px">ICMS a transportar = <b>saldo credor do mês anterior + créditos de ICMS do mês − débito de ICMS do mês</b>. O saldo anterior é puxado automaticamente do mês anterior (ou da <b>implantação</b>, no Cadastro da empresa).<br>CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
+  </div></div>
+  <div class="card"><div class="head"><h3>Folha & Despesas</h3></div><div class="body"><div class="grid g4">
+    ${[['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssPatronal','INSS PATRONAL'],['aluguel','ALUGUEL'],['distribuicaoLucros','DISTRIBUIÇÃO/CUSTO DE VIDA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${ro}></div>`).join('')}
+  </div></div></div>
+  ${fechado?'':`<div style="display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:14px"><button class="btn success" type="button" onclick="drSalvar()">💾 Salvar ${compLabel(state.comp)}/${state.ano}</button></div>`}
+  </form>`;
+}
+function drResumoCard(r){
+  return `<div class="grid g2">
+    ${chartCard('IMPOSTOS SOBRE VENDAS', svgPieChart(dr7(r).filter(x=>x.valor>0).map(x=>({label:x.nome,value:x.valor}))))}
+    <div class="card"><div class="head"><h3>Impostos</h3></div><div class="body" style="padding:0"><div class="scroll" style="border:none;box-shadow:none"><table class="tbl"><tbody>${dr7(r).map(x=>`<tr><td style="text-align:left">${x.nome}</td><td>${fmtBRL(x.valor)}</td></tr>`).join('')}<tr class="total"><td style="text-align:left">TOTAL IMPOSTOS</td><td>${fmtBRL(r.totalImpostos)}</td></tr></tbody></table></div></div></div>
+  </div>
+  <div class="card"><div class="head"><h3>DRE resumida</h3></div><div class="body" style="padding:0"><div class="scroll" style="border:none;box-shadow:none"><table class="tbl"><tbody>
+    <tr><td style="text-align:left">RECEITA</td><td>${fmtBRL(r.receita)}</td></tr>
+    <tr><td style="text-align:left">(−) COMPRAS</td><td>${fmtBRL(r.compras)}</td></tr>
+    <tr><td style="text-align:left">(−) IMPOSTOS</td><td>${fmtBRL(r.totalImpostos)}</td></tr>
+    <tr><td style="text-align:left">(−) FOLHA</td><td>${fmtBRL(r.folha)}</td></tr>
+    <tr><td style="text-align:left">(−) OUTRAS DESPESAS</td><td>${fmtBRL(r.outras)}</td></tr>
+    <tr class="total"><td style="text-align:left">TOTAL DESPESAS</td><td>${fmtBRL(r.totalDespesas)}</td></tr>
+    <tr class="total"><td style="text-align:left">LUCRO / PREJUÍZO</td><td class="${r.lucro>=0?'pos':'neg'}">${fmtBRL(r.lucro)}</td></tr>
+  </tbody></table></div></div></div>`;
+}
+function drRecalc(){ const e=getEmp(); if(!e)return; const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
+  document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); });
+  const box=$('#drImpostos'); if(box)box.innerHTML=drImpostosTabela(e,l); const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0));
+  recalcSaldoICMS(e,state.ano);
+  const ant=$('#drIcmsAnt'); if(ant)ant.value=fmtNum(l.icmsSaldoAnt||0);
+  const cr=$('#drIcmsCred'); if(cr)cr.value=fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0));
+  const de=$('#drIcmsDeb'); if(de)de.value=fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0));
+  const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(l.icmsTransportar||0); }
+function drCollect(){ const e=getEmp(); if(!e)return; const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
+  document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); else l[k]=el.value; }); recalcSaldoICMS(e,state.ano); }
+function drSalvar(){ const e=getEmp(); if(!e)return; if(compFechado(e,state.ano,state.comp)){ toast('Competência FECHADA — reabra para editar.','err'); return; } drCollect(); save(); toast('Lançamento salvo ✓','ok'); render(); }
+function viewDemaisPainel(){
+  const e=getEmp(), r=drCalcComp(e,state.ano,state.comp);
+  return drCompSelector()+drFechamentoBar(e)+`
+  <div class="kpis">
+    <div class="kpi t-blue"><div class="lbl">Receita · ${compLabel(state.comp)}</div><div class="val">${fmtBRL(r.receita)}</div><div class="sub">${r.carga!=null?('Carga: '+fmtPct(r.carga)):'Consolidado'}</div></div>
+    <div class="kpi t-amber"><div class="lbl">Total de impostos</div><div class="val">${fmtBRL(r.totalImpostos)}</div><div class="sub">Alíq. efetiva: ${fmtPct(r.aliqEfetiva)}</div></div>
+    <div class="kpi ${r.lucro>=0?'t-green':'t-red'}"><div class="lbl">Lucro / Prejuízo</div><div class="val">${fmtBRL(r.lucro)}</div><div class="sub"><span class="badge ${r.lucro>=0?'lucro':'prej'}">${r.lucro>=0?'LUCRO':'PREJUÍZO'}</span></div></div>
+    <div class="kpi t-purple"><div class="lbl">CBS a transportar</div><div class="val">${fmtBRL(r.cbs)}</div><div class="sub">Créd. PIS+COFINS</div></div>
+  </div>
+  ${drResumoCard(r)}`;
+}
+function viewDemaisHistorico(){
+  const e=getEmp(); const anos=collectAnos(e);
+  recalcSaldoICMS(e,state.ano);
+  const rows=[...Array(12)].map((_,m)=>drCalc(e,drGetLanc(e,state.ano,m)));
+  const GRP='__grp';
+  const linhas=[
+    ['receita','RECEITA'],['compras','COMPRAS'],
+    ['iss','ISS'],['icms','ICMS'],['ipi','IPI'],['cofins','COFINS'],['pis','PIS'],['csll','CSLL'],['irpj','IRPJ'],
+    ['totalImpostos','TOTAL IMPOSTOS'],
+    ['folha','FOLHA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3'],
+    ['totalDespesas','TOTAL DESPESAS'],['lucro','LUCRO/PREJUÍZO'],
+    [GRP,'APURAÇÃO DE ICMS'],
+    ['icmsSaldoAnt','SALDO CREDOR MÊS ANTERIOR'],
+    ['creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['icmsDebitoTotal','(−) DÉBITO DE ICMS DO MÊS'],['creditoICMS','ICMS A TRANSPORTAR'],
+    [GRP,'CRÉDITOS PIS / COFINS'],
+    ['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],
+    ['cbs','CBS A TRANSPORTAR'],
+  ];
+  const totais=new Set(['totalImpostos','totalDespesas','lucro']);
+  const saldo=new Set(['creditoICMS','icmsSaldoAnt']);   // saldo credor corrente: TOTAL = dezembro (não soma)
+  const cell=(k,m)=>{ if(k==='creditoICMS' && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
+  const tot=k=>{ if(k==='creditoICMS')return rows[11].temApurICMS?fmtNum(rows[11].creditoICMS||0):'—'; if(saldo.has(k))return fmtNum(rows[11][k]||0); let s=0; for(let m=0;m<12;m++)s+=rows[m][k]||0; return fmtNum(s); };
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+    <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Painel anual — ${state.ano}</div></div>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Conta / ${state.ano}</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
+    ${linhas.map(([k,lab])=>{
+       if(k===GRP) return `<tr class="grp"><td colspan="14">${lab}</td></tr>`;
+       const t=totais.has(k);
+       return `<tr class="${t?'total':''}"><td>${lab}</td>${[...Array(12)].map((_,m)=>cell(k,m)).join('')}<td style="font-weight:800">${tot(k)}</td></tr>`;
+     }).join('')}
+  </tbody></table></div>`;
+}
+function openImpostosCadastro(){
+  const imps=(db.config&&db.config.impostos)||[];
+  const rows=imps.map((im,i)=>`<div class="grid g2" data-imp="${i}" style="margin-bottom:8px">
+    <div class="field"><label>Imposto</label><input value="${esc(im.nome)}" data-ik="nome"></div>
+    <div class="field"><label>Alíquota (%)</label><div style="display:flex;gap:6px"><input value="${(Number(im.aliquota)*100).toLocaleString('pt-BR',{maximumFractionDigits:4})}" data-ik="aliquota"><button class="btn danger sm" onclick="rmImposto(${i})">✕</button></div></div>
+  </div>`).join('');
+  openPopup('Cadastro de Impostos e Alíquotas', `<div class="hint">Alíquotas nominais de cada imposto (aba "Calculo débitos"). A carga tributária informada é distribuída entre os impostos proporcionalmente a estas alíquotas.</div>
+    <div id="impList">${rows}</div>
+    <button class="btn out sm" onclick="addImposto()">+ Adicionar imposto</button>
+    <div style="margin-top:16px;text-align:right"><button class="btn success" onclick="salvarImpostos()">💾 Salvar impostos</button></div>`);
+}
+function coletarImpostos(){ const arr=[]; document.querySelectorAll('#impList [data-imp]').forEach(row=>{ const nome=row.querySelector('[data-ik="nome"]').value.trim(); const aliq=(parseNum(row.querySelector('[data-ik="aliquota"]').value)||0)/100; if(nome)arr.push({nome,aliquota:aliq}); }); return arr; }
+function addImposto(){ if(!db.config)db.config={}; db.config.impostos=coletarImpostos(); db.config.impostos.push({nome:'',aliquota:0}); openImpostosCadastro(); }
+function rmImposto(i){ db.config.impostos=coletarImpostos(); db.config.impostos.splice(i,1); openImpostosCadastro(); }
+function salvarImpostos(){ db.config.impostos=coletarImpostos(); save(); closePopup(); toast('Impostos atualizados ✓','ok'); render(); }
+
+/* ---------- FECHAMENTO ---------- */
+function fmtDT(iso){ if(!iso)return ''; const d=new Date(iso); return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
+function usuarioAtual(){ return (db.config&&db.config.usuario&&db.config.usuario.trim())||''; }
+function fechamentoBar(e){
+  const l=getLancRO(e,state.ano,state.mes); const f=l.fechamento||{}; const fechado=!!f.fechado;
+  return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamento()" title="${fechado?'Reabrir':'Marcar fechamento realizado'}">${fechado?'↺ Reabrir':'✓ Fechar'}</button>
+    <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${MESES[state.mes]}/${state.ano}</div>
+      <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${fechado?'FECHADO':'ABERTO'}${f.em?` <span style="font-weight:400;color:var(--muted);font-size:11px">· ${fmtDT(f.em)}${f.por?(' por '+esc(f.por)):''}</span>`:''}</div></div>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      ${f.log&&f.log.length?`<button class="btn out sm" onclick="verLogFechamento()">Histórico</button>`:''}
+      <button class="btn sm ${fechado?'':'btn-off'}" ${fechado?'':'disabled'} onclick="abrirDRE('${e.id}')" title="${fechado?'Gerar DRE':'Feche o mês para liberar o DRE'}">📄 Gerar DRE</button>
+    </div>
+  </div></div>`;
+}
+function toggleFechamento(){
+  const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes); if(!l.fechamento)l.fechamento={fechado:false,log:[]};
+  const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString();
+  if(!f.fechado && !usuarioAtual()){ toast('Dica: preencha "Seu nome" na barra lateral para registrar quem fechou.'); }
+  f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
+  save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok');
+}
+function verLogFechamento(){
+  const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); const log=(l.fechamento&&l.fechamento.log)||[];
+  openPopup('Histórico de fechamento · '+MESES[state.mes]+'/'+state.ano, `<table class="tbl"><thead><tr><th style="text-align:left">Ação</th><th style="text-align:left">Quando</th><th style="text-align:left">Quem</th></tr></thead><tbody>${log.slice().reverse().map(x=>`<tr><td style="text-align:left"><span class="statusbadge ${x.acao==='fechado'?'st-fechado':'st-aberto'}">${x.acao}</span></td><td style="text-align:left">${fmtDT(x.em)}</td><td style="text-align:left">${esc(x.por||'—')}</td></tr>`).join('')||'<tr><td colspan=3 style="color:#94a3b8">Sem registros.</td></tr>'}</tbody></table>`);
+}
+
+/* ---------- GESTÃO DE FECHAMENTO ---------- */
+function setG(k,v){ if(k==='gAno'||k==='gMes')state[k]=+v; else state.filtro[k]=v; render(); }
+function viewGestao(){
+  const anos=[]; const y=new Date().getFullYear(); for(let a=y+1;a>=y-6;a--)anos.push(a);
+  const resps=responsaveis();
+  let base=db.empresas.filter(e=>e.razaoSocial).map(e=>{ const l=getLancRO(e,state.gAno,state.gMes); const f=l.fechamento||{}; const dem=isDemais(e); const r= dem?drCalcComp(e,state.gAno,'m'+state.gMes):calc(l,e.metaComprasPct); const receita=dem?r.receita:r.receitas; const totDesp=dem?r.totalDespesas:r.totalDesp; const temDados=receita>0||totDesp>0; return {e,f,dem,receita,lucro:r.lucro,temDados,st:f.fechado?'fechado':(temDados?'aberto':'vazio')}; });
+  if(state.filtro.resp) base=base.filter(x=>x.e.responsavel===state.filtro.resp);
+  const nFech=base.filter(x=>x.st==='fechado').length, nAb=base.filter(x=>x.st==='aberto').length, nVaz=base.filter(x=>x.st==='vazio').length, nTot=base.length;
+  let list=state.filtro.status? base.filter(x=>x.st===state.filtro.status): base.slice();
+  list.sort((a,b)=>String(a.e.codigo||'zzz').localeCompare(String(b.e.codigo||'zzz'),'pt',{numeric:true}));
+  return `<div class="toolbar">
+    <div class="field"><label>Ano</label><select onchange="setG('gAno',this.value)">${anos.map(a=>`<option ${a===state.gAno?'selected':''}>${a}</option>`).join('')}</select></div>
+    <div class="field"><label>Mês</label><select onchange="setG('gMes',this.value)">${MESES.map((m,i)=>`<option value="${i}" ${i===state.gMes?'selected':''}>${m}</option>`).join('')}</select></div>
+    <div class="field"><label>Responsável</label><select onchange="setG('resp',this.value)"><option value="">Todos</option>${resps.map(r=>`<option ${state.filtro.resp===r?'selected':''}>${esc(r)}</option>`).join('')}</select></div>
+  </div>
+  <div class="chips">
+    <div class="chip ${!state.filtro.status?'active':''}" onclick="setG('status','')">Todas <span class="n">${nTot}</span></div>
+    <div class="chip c-green ${state.filtro.status==='fechado'?'active':''}" onclick="setG('status','fechado')">Fechado <span class="n">${nFech}</span></div>
+    <div class="chip c-amber ${state.filtro.status==='aberto'?'active':''}" onclick="setG('status','aberto')">Aberto <span class="n">${nAb}</span></div>
+    <div class="chip c-gray ${state.filtro.status==='vazio'?'active':''}" onclick="setG('status','vazio')">Sem dados <span class="n">${nVaz}</span></div>
+  </div>
+  <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>Responsável</th><th>Status</th><th>Receita</th><th>Resultado</th><th>Fechado em</th><th></th></tr></thead><tbody>
+    ${list.length?list.map(x=>`<tr class="clik" onclick="abrirDRE('${x.e.id}',state.gAno,'m'+state.gMes)">
+      <td style="font-weight:700">${esc(x.e.codigo||'—')}</td>
+      <td style="text-align:left">${esc(x.e.razaoSocial)}</td>
+      <td style="text-align:left">${esc(x.e.responsavel||'—')}</td>
+      <td><span class="statusbadge ${x.st==='fechado'?'st-fechado':x.st==='aberto'?'st-aberto':'st-vazio'}">${x.st==='fechado'?'Fechado':x.st==='aberto'?'Aberto':'Sem dados'}</span></td>
+      <td>${fmtNum(x.receita)}</td>
+      <td class="${x.lucro>=0?'pos':'neg'}">${fmtNum(x.lucro)}</td>
+      <td style="font-size:11px">${x.f.fechado?fmtDT(x.f.em):'—'}</td>
+      <td style="text-align:center" onclick="event.stopPropagation()"><button class="btn out sm" onclick="abrirDRE('${x.e.id}',state.gAno,'m'+state.gMes)">Ver DRE</button></td>
+    </tr>`).join(''):`<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px">Nenhuma empresa neste filtro.</td></tr>`}
+  </tbody></table></div>`;
+}
+function isDemais(e){ return e.regimeFiscal && e.regimeFiscal!=='Simples Nacional' && e.regimeFiscal!=='MEI'; }
+function dreLinha(lab,val,cls,bold){ return `<tr class="${cls||''}"><td class="lbl ${bold?'b':''}">${lab}</td><td class="val ${cls||bold?'b':''}">${val}</td></tr>`; }
+function dreWM(){ // marca d'água: logo com gradiente azul VIVO (uniforme, sem clip) — logo inteira + nome visíveis
+  const P="M44,10 L10,58 L44,106 L44,86 L30,58 L44,30 Z M44,10 L110,10 L123,30 L44,30 Z M46,46 L134,46 L142,58 L134,70 L46,70 Z M44,86 L123,86 L110,106 L44,106 Z";
+  return `<div class="dre-wm"><svg viewBox="0 0 156 116" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="wmG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#37B6EC"/><stop offset="1" stop-color="#1663B0"/></linearGradient></defs><path d="${P}" fill="url(#wmG)"/></svg><div class="dre-wm-name">CONCEITO</div></div>`; }
+function dreSimplesHTML(e,ano,mes){
+  const l=getLancRO(e,ano,mes); const r=calc(l,e.metaComprasPct);
+  const SIC={compras:'box',fopag:'users',fgts:'dollar',proLabore:'briefcase',inssProLabore:'shield',irrfProLabore:'file',simples:'receipt',aluguel:'home',outrasDespesas:'dots',distribuicaoLucros:'pie'};
+  const desp=CUSTOS.map(([k,lab])=>`<div class="dre2-row"><span class="ric">${dreIc(SIC[k]||'dots')}</span><span class="rlab">${lab}</span><span class="rval">${fmtBRL(l[k]||0)}</span></div>`).join('');
+  return `<div class="dre2">
+    <div class="dre2-hd"><h2>DRE MENSAL</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}${e.cnpj?(' · '+esc(e.cnpj)):''}</div></div>
+    <div class="dre2-ym"><div class="yy">${dreIc('cal')} ${ano}</div><div class="mm">${dreIc('cal')} ${MESES[mes]}</div></div>
+    <div class="dre2-card">
+      <div class="dre2-sec"><span class="ic">${dreIc('chart')}</span><h3>DEMONSTRATIVO</h3></div>
+      ${dreWM2()}
+      <div class="dre2-row rec"><span class="ric">${dreIc('trend')}</span><span class="rlab">RECEITAS</span><span class="rval">${fmtBRL(r.receitas)}</span></div>
+      ${desp}
+      <div class="dre2-total"><div class="t1">TOTAL DESPESAS</div><div class="t2">${fmtBRL(r.totalDesp)}</div></div>
+    </div>
+    <div class="dre2-card dre2-va">
+      <div class="cell"><span class="cir">${dreIc('pct')}</span><div><div class="k">ALÍQUOTA DO SIMPLES</div><div class="v">${fmtPct(r.aliquota)}${r.aliquotaSuspeita?' ⚠️':''}</div></div></div>
+      <div class="cell"><span class="cir">${dreIc('scales')}</span><div><div class="k">RECOMENDAÇÃO</div><div class="v"><span class="badge ${r.recomendacao==='COMPRAR'?'buy':'sell'}">${r.recomendacao}</span></div></div></div>
+    </div>
+    <div class="dre2-cbs"><span class="cir">${dreIc('chart')}</span><div class="txt"><div class="t">LUCRO DO MÊS</div><div class="v" ${r.lucro>=0?'':'style="color:#ff8a8a"'}>${fmtBRL(r.lucro)}</div><div class="s">${r.analise}${r.aliquotaSuspeita?' · ⚠️ ALÍQUOTA IMPLAUSÍVEL':''}</div></div></div>
+  </div>`;
+}
+const DRE_IC={
+  cal:'<path d="M3 4h18v18H3z"/><path d="M3 9h18M8 2v4M16 2v4"/>',
+  bank:'<path d="M3 21h18M5 21V10M9 21V10M15 21V10M19 21V10"/><path d="M12 3l9 5H3z"/>',
+  scales:'<path d="M12 3v18M7 21h10M5 7h14"/><path d="M5 7l-3 6a3 3 0 006 0zM19 7l-3 6a3 3 0 006 0z"/>',
+  truck:'<path d="M1 5h13v11H1zM14 8h4l3 3v5h-7z"/><circle cx="5.5" cy="18.5" r="1.6"/><circle cx="17.5" cy="18.5" r="1.6"/>',
+  box:'<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>',
+  pie:'<circle cx="12" cy="12" r="9"/><path d="M12 12V3M12 12l7.8 4.5"/>',
+  users:'<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87M16 3.13A4 4 0 0116 11"/>',
+  file:'<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>',
+  briefcase:'<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/>',
+  trend:'<path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/>',
+  pct:'<path d="M19 5L5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  card:'<rect x="1" y="4" width="22" height="16" rx="3"/><path d="M1 10h22"/>',
+  recycle:'<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.5 9a9 9 0 0114.8-3.4L23 10M1 14l4.7 4.4A9 9 0 0020.5 15"/>',
+  helmet:'<path d="M2 18a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1H3a1 1 0 0 0-1 1z"/><path d="M10 15V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v10"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><path d="M14 6a6 6 0 0 1 6 6v3"/>',
+  chart:'<path d="M3 3v18h18"/><path d="M7 15l3-4 3 2 4-6"/>',
+  dollar:'<path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/>',
+  shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  receipt:'<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+  home:'<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/>',
+  dots:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'
+};
+function dreIc(name){ return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${DRE_IC[name]||''}</svg>`; }
+function dreWM2(){ // marca d'água clara atrás do card de impostos (layout v3)
+  const P="M44,10 L10,58 L44,106 L44,86 L30,58 L44,30 Z M44,10 L110,10 L123,30 L44,30 Z M46,46 L134,46 L142,58 L134,70 L46,70 Z M44,86 L123,86 L110,106 L44,106 Z";
+  return `<div class="dre2-wm"><svg viewBox="0 0 156 116" xmlns="http://www.w3.org/2000/svg"><path d="${P}" fill="#0e2246"/></svg><div class="dre2-wm-name">CONCEITO</div></div>`; }
+function dreDemaisHTML(e,ano,comp){
+  const r=drCalcComp(e,ano,comp); const per=compLabel(comp);
+  const rf=e.regimeFiscal||''; const reg=/real/i.test(rf)?'LUCRO REAL':(/presumid/i.test(rf)?'LUCRO PRESUMIDO':(rf?rf.toUpperCase():'LUCRO REAL'));
+  const imp=[['users','PIS',r.pis],['pie','COFINS',r.cofins],['briefcase','IRPJ',r.irpj],['file','CSLL',r.csll],['truck','ICMS',r.icms],['box','IPI',r.ipi],['helmet','ISS',r.iss]];
+  const cred=[['recycle','CRÉDITO DE ICMS',r.creditoICMS],['users','CRÉDITO DE PIS',r.creditoPIS],['box','CRÉDITO DE COFINS',r.creditoCOFINS],['card','CRÉDITO DE IPI',r.creditoIPI]];
+  const rowsHTML=(arr,cls)=>arr.map(([ic,lab,val])=>`<div class="dre2-row ${cls||''}"><span class="ric">${dreIc(ic)}</span><span class="rlab">${lab}</span><span class="rval">${fmtBRL(val||0)}</span></div>`).join('');
+  return `<div class="dre2">
+    <div class="dre2-hd"><h2>FECHAMENTO FISCAL</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}</div></div>
+    <div class="dre2-ym"><div class="yy">${dreIc('cal')} ${ano}</div><div class="mm">${dreIc('cal')} ${esc(per)}</div></div>
+    <div class="dre2-card">
+      <div class="dre2-sec"><span class="ic">${dreIc('bank')}</span><h3>IMPOSTOS</h3></div>
+      ${dreWM2()}
+      ${rowsHTML(imp)}
+      <div class="dre2-total"><div class="t1">TOTAL IMPOSTOS</div><div class="t2">${fmtBRL(r.totalImpostos)}</div></div>
+    </div>
+    <div class="dre2-card dre2-va">
+      <div class="cell"><span class="cir">${dreIc('trend')}</span><div><div class="k">VENDAS</div><div class="v">${fmtBRL(r.vendas)}</div></div></div>
+      <div class="cell"><span class="cir">${dreIc('pct')}</span><div><div class="k">ALÍQUOTA</div><div class="v">${fmtPct(r.aliqEfetiva)}</div></div></div>
+    </div>
+    <div class="dre2-card">
+      <div class="dre2-sec"><span class="ic">${dreIc('card')}</span><h3>CRÉDITOS</h3></div>
+      ${rowsHTML(cred,'cred')}
+    </div>
+    <div class="dre2-cbs"><span class="cir">${dreIc('truck')}</span><div class="txt"><div class="t">CBS A TRANSPORTAR PARA ${ano+1}</div><div class="v">${fmtBRL(r.cbs)}</div></div></div>
+  </div>`;
+}
+function drCampoComp(e,ano,comp,k){ return compMonths(comp).reduce((a,m)=>a+(Number(drGetLanc(e,ano,m)[k])||0),0); }
+function drOutraOp(e,ano,comp){ return drCampoComp(e,ano,comp,'outrasDespesas2')+drCampoComp(e,ano,comp,'outrasDespesas3'); }
+function abrirDRE(id, ano, comp){
+  const e=db.empresas.find(x=>x.id===id); if(!e)return;
+  if(ano==null){ ano=state.ano; comp=state.comp; }
+  if(comp==null) comp='m'+(state.gMes!=null?state.gMes:state.mes);
+  const dem=isDemais(e);
+  const fechado = dem ? compFechado(e,ano,comp) : (function(){const l=getLancRO(e,ano,compMonths(comp)[0]); return l.fechamento&&l.fechamento.fechado;})();
+  const html = dem ? dreDemaisHTML(e,ano,comp) : dreSimplesHTML(e,ano,compMonths(comp)[0]);
+  const body=`<div id="dreCanvas">${html}</div>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
+      <span class="statusbadge ${fechado?'st-fechado':'st-aberto'}">${fechado?'FECHADO':'ABERTO'}</span>
+      <span style="font-size:12px;color:var(--muted)">${compLabel(comp)}/${ano}</span>
+      <div style="margin-left:auto;display:flex;gap:8px">
+        <button class="btn out sm" onclick="copiarDRE()">📋 Copiar imagem</button>
+        <button class="btn out sm" onclick="imprimirDRE()">🖨 Imprimir</button>
+        <button class="btn sm" onclick="irParaDiag('${e.id}',${ano},'${comp}')">Abrir no diagnóstico →</button>
+      </div>
+    </div>`;
+  openPopup('', body);
+}
+function imprimirDRE(){ const el=document.getElementById('dreCanvas'); if(!el)return; const styles=document.querySelector('style').innerHTML; const logo=document.querySelector('svg[aria-hidden]').outerHTML; const w=window.open('','_blank','width=780,height=920'); if(!w){toast('Permita pop-ups para imprimir.','err');return;} w.document.write('<html><head><meta charset="utf-8"><title>DRE</title><style>'+styles+'</style></head><body style="padding:18px;background:#fff">'+logo+el.innerHTML+'<scr'+'ipt>setTimeout(function(){window.print();},350);</scr'+'ipt></body></html>'); w.document.close(); }
+async function copiarDRE(){
+  const el=document.getElementById('dreCanvas'); if(!el){ return; }
+  if(typeof html2canvas==='undefined'){ toast('Biblioteca de imagem não carregou — use Imprimir.','err'); return; }
+  toast('Gerando imagem do DRE...');
+  try{
+    const cv=await html2canvas(el, {scale:2, backgroundColor:'#ffffff', logging:false, useCORS:true});
+    cv.toBlob(async b=>{
+      try{ await navigator.clipboard.write([new ClipboardItem({'image/png':b})]); toast('DRE copiado como imagem ✓ — cole onde quiser (WhatsApp, e-mail...)','ok'); }
+      catch(err){ const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='DRE.png'; a.click(); toast('Imagem baixada (a cópia direta não é permitida neste navegador)','ok'); }
+    },'image/png');
+  }catch(err){ console.error(err); toast('Não consegui gerar a imagem — use Imprimir.','err'); }
+}
+
+/* ---------- POPUP ---------- */
+function openPopup(title,html){ $('#popTitle').textContent=title; $('#popBody').innerHTML=html; $('#popup').classList.add('show'); }
+function closePopup(){ $('#popup').classList.remove('show'); }
+
+/* ============================ PERÍODO ============================ */
+function periodSelector(){
+  const anos=[]; const y=new Date().getFullYear(); for(let a=y+1;a>=y-6;a--)anos.push(a);
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><div class="field"><label>Mês</label><select onchange="state.mes=+this.value;render()">${MESES.map((m,i)=>`<option value="${i}" ${i===state.mes?'selected':''}>${m}</option>`).join('')}</select></div></div>`;
+}
+
+/* ============================ PAINEL DO MÊS (DASHMENSAL) ============================ */
+function accumulate(e,ano,ateMes){ const acc={receitas:0,totalDesp:0,lucro:0,difRs:0}; for(let m=0;m<=ateMes;m++){ const r=calc(getLancRO(e,ano,m),e.metaComprasPct); acc.receitas+=r.receitas;acc.totalDesp+=r.totalDesp;acc.lucro+=r.lucro;acc.difRs+=r.difRs; } return acc; }
+function viewPainel(){
+  const e=getEmp(), l=getLanc(e,state.ano,state.mes), r=calc(l,e.metaComprasPct);
+  const meta=(e.metaComprasPct==null?0.5:e.metaComprasPct);
+  const acc=accumulate(e,state.ano,state.mes);
+  const barW=Math.min(100,Math.max(0,r.pctCompras/meta*100));
+  const bancos=(l.bancos||[]).filter(b=>Number(b.valor)>0);
+  return periodSelector()+fechamentoBar(e)+(r.aliquotaSuspeita?`<div class="card" style="border-left:4px solid var(--red)"><div class="body" style="display:flex;gap:12px;align-items:center;color:#991b1b"><span style="font-size:22px">⚠️</span><div><b>Alíquota do Simples implausível (${fmtPct(r.aliquota)}).</b> O máximo real fica em torno de 33%. Isso indica dado errado neste mês: confira se a <b>Receita</b> (${fmtBRL(r.receitas)}) e o <b>Simples/DAS</b> (${fmtBRL(l.simples)}) foram importados corretamente — reimporte o PDF ou ajuste na aba <b>Lançamento</b>.</div></div></div>`:'')+`
+  <div class="kpis">
+    <div class="kpi t-blue"><div class="lbl">Receita do mês</div><div class="val">${fmtBRL(r.receitas)}</div><div class="sub">Acum. ${state.ano}: ${fmtBRL(acc.receitas)}</div></div>
+    <div class="kpi ${r.lucro>=0?'t-green':'t-red'}"><div class="lbl">Lucro / Prejuízo</div><div class="val">${fmtBRL(r.lucro)}</div><div class="sub"><span class="badge ${r.analise==='LUCRO FISCAL'?'lucro':'prej'}">${r.analise}</span></div></div>
+    <div class="kpi ${r.aliquotaSuspeita?'t-red':'t-amber'}"><div class="lbl">Alíquota do Simples</div><div class="val">${fmtPct(r.aliquota)}${r.aliquotaSuspeita?' ⚠️':''}</div><div class="sub">Simples: ${fmtBRL(l.simples)}</div></div>
+    <div class="kpi t-purple"><div class="lbl">Recomendação</div><div class="val"><span class="badge ${r.recomendacao==='COMPRAR'?'buy':'sell'}">${r.recomendacao}</span></div><div class="sub">Índice: ${fmtBRL(r.difRs)}</div></div>
+  </div>
+  <div class="grid g2">
+    ${chartCard('RECEITAS X DESPESAS ('+MESES[state.mes]+')', svgPieChart([{label:'RECEITAS',value:r.receitas},{label:'T= DESPESAS',value:r.totalDesp}]))}
+    ${chartCard('RECEITAS x DESPESAS x L/P', svgPieChart([{label:'RECEITAS',value:r.receitas},{label:'T= DESPESAS',value:r.totalDesp},{label:'L/P',value:Math.max(0,r.lucro)}]))}
+  </div>
+  <div class="grid g2">
+    <div class="card"><div class="head"><h3>DRE do mês — ${MESES[state.mes]}/${state.ano}</h3></div><div class="body" style="padding:0"><div class="scroll" style="border:none;box-shadow:none;border-radius:0">
+      <table class="tbl"><tbody>
+        <tr><td>RECEITAS</td><td>${fmtBRL(r.receitas)}</td></tr>
+        ${CUSTOS.map(([k,lab])=>`<tr><td>${lab}</td><td>${fmtBRL(l[k])}</td></tr>`).join('')}
+        <tr class="total"><td>T= DESPESAS</td><td>${fmtBRL(r.totalDesp)}</td></tr>
+        <tr class="total"><td>LUCRO / PREJUÍZO</td><td class="${r.lucro>=0?'pos':'neg'}">${fmtBRL(r.lucro)}</td></tr>
+      </tbody></table>
+    </div></div></div>
+    <div class="card"><div class="head"><h3>Indicadores & Recomendação</h3></div><div class="body">
+      <div class="field" style="margin-bottom:14px"><label>% Compras sobre a receita (meta ${fmtPct(meta)})</label><div style="font-size:20px;font-weight:800">${fmtPct(r.pctCompras)}</div><div class="minibar"><i style="width:${barW}%;background:${r.pctCompras>meta?'var(--red)':'var(--green)'}"></i></div></div>
+      <div class="grid g2">
+        <div class="field"><label>Diferença (%)</label><div style="font-weight:700;color:${r.difPct>=0?'var(--green)':'var(--red)'}">${fmtPct(r.difPct)}</div></div>
+        <div class="field"><label>Diferença / Índice (R$)</label><div style="font-weight:700;color:${r.difRs>=0?'var(--green)':'var(--red)'}">${fmtBRL(r.difRs)}</div></div>
+        <div class="field"><label>Recomendação</label><div><span class="badge ${r.recomendacao==='COMPRAR'?'buy':'sell'}">${r.recomendacao}</span></div></div>
+        <div class="field"><label>Análise</label><div><span class="badge ${r.analise==='LUCRO FISCAL'?'lucro':'prej'}">${r.analise}</span></div></div>
+      </div>
+      <div class="hint" style="margin:16px 0 0">${r.recomendacao==='COMPRAR'?'Comprando <b>abaixo</b> da meta. Recomendação: <b>COMPRAR</b>.':'Compras <b>acima</b> da meta. Recomendação: <b>VENDER</b> / segurar compras.'}</div>
+    </div></div>
+  </div>
+  ${bancos.length?chartCard('BANCOS — '+MESES[state.mes], svgBarChart(bancos.map(b=>b.nome||'Banco'),[{name:'Saldo',data:bancos.map(b=>Number(b.valor)),color:CC[0]}])):''}
+  <div class="card"><div class="head"><h3>Composição da operação</h3><span class="pill">${MESES[state.mes]}/${state.ano}</span></div><div class="body">
+    <div class="grid g4">${COMPOSICAO.map(([k,lab])=>`<div class="field"><label>${lab}</label><div style="font-weight:700">${fmtBRL(l[k])}</div></div>`).join('')}
+      <div class="field"><label>Estado de compra</label><div style="font-weight:700">${esc(l.estadoCompra)||'—'}</div></div>
+      <div class="field"><label>Funcionários</label><div style="font-weight:700">${l.funcionarios||0}</div></div>
+      <div class="field"><label>Sócios</label><div style="font-weight:700">${l.socios||0}</div></div></div>
+    <div style="margin-top:16px;display:flex;gap:10px"><button class="btn out sm" onclick="setView('lancamento')">✎ Editar lançamento</button><button class="btn out sm" onclick="setView('pdf')">⭱ Importar de PDF</button></div>
+  </div></div>`;
+}
+
+/* ============================ DASHBOARD ANUAL (DASHANUAL) ============================ */
+function viewAnual(){
+  const e=getEmp(); const rows=yearRows(e,state.ano);
+  const receitas=rows.map(r=>r.receitas), despesas=rows.map(r=>r.totalDesp), lp=rows.map(r=>r.lucro);
+  const simples=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).simples)||0);
+  const aliq=rows.map(r=>r.aliquota), pctc=rows.map(r=>r.pctCompras);
+  const compras=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).compras)||0);
+  const funcs=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).funcionarios)||0);
+  const socs=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).socios)||0);
+  const totRec=sum(receitas), totDesp=sum(despesas), totLP=sum(lp), totCompras=sum(compras);
+  const anos=collectAnos(e);
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${(anos.length?anos:[state.ano]).map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+    <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Réplica da aba <b>DASHANUAL</b> — ${state.ano}</div></div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Receita anual</div><div class="val">${fmtBRL(totRec)}</div></div>
+    <div class="kpi"><div class="lbl">Despesa anual</div><div class="val">${fmtBRL(totDesp)}</div></div>
+    <div class="kpi ${totLP>=0?'good':'bad'}"><div class="lbl">Resultado L/P anual</div><div class="val">${fmtBRL(totLP)}</div></div>
+    <div class="kpi"><div class="lbl">Simples pago no ano</div><div class="val">${fmtBRL(sum(simples))}</div></div>
+  </div>
+  ${chartCard('RECEITAS X DESPESAS ( MENSAL )', svgBarChart(MESES_ABR,[{name:'RECEITAS',data:receitas,color:CC[0]},{name:'DESPESAS',data:despesas,color:CC[1]}]))}
+  <div class="grid g2">
+    ${chartCard('SIMPLES PAGO EM REAL ( R$ )', svgBarChart(MESES_ABR,[{name:'SIMPLES',data:simples,color:CC[0]}]))}
+    ${chartCard('RESULTADO L/P ( MENSAL )', svgBarChart(MESES_ABR,[{name:'L/P',data:lp,color:CC[0]}]))}
+    ${chartCard('ALIQUOTA DO SIMPLES %', svgBarChart(MESES_ABR,[{name:'Alíquota',data:aliq,color:CC[4]}],'pct'))}
+    ${chartCard('% COMPRAS S/ RECEITA', svgLineChart(MESES_ABR,pctc,CC[1],'pct'))}
+  </div>
+  <div class="grid g3">
+    ${chartCard('ESTOQUE FISCAL ( ANUAL )', svgPieChart([{label:'RECEITA',value:totRec},{label:'COMPRAS',value:totCompras}]))}
+    ${chartCard('RESULTADO L/P ( ANUAL )', svgPieChart([{label:'RECEITA',value:totRec},{label:'DESPESAS',value:totDesp},{label:'L/P',value:Math.max(0,totLP)}]))}
+    ${chartCard('TOTAL RECEITAS X DESPESAS ( ANUAL )', svgPieChart([{label:'RECEITA',value:totRec},{label:'DESPESAS',value:totDesp}]))}
+  </div>
+  ${sum(funcs)+sum(socs)>0?chartCard('EVOLUÇÃO NR. ( FUNCIONÁRIOS x SÓCIOS )', svgBarChart(MESES_ABR,[{name:'FUNCIONÁRIOS',data:funcs,color:CC[0]},{name:'SÓCIOS',data:socs,color:CC[1]}])):''}`;
+}
+
+/* ============================ LANÇAMENTO ============================ */
+function inp(l,k,lab,money){ const v=l[k]; return `<div class="field"><label>${lab}</label><input value="${money?fmtNum(v):esc(v)}" data-k="${k}" ${money?'data-money="1"':''} oninput="markDirty()"></div>`; }
+function viewLancamento(){
+  const e=getEmp(), l=getLanc(e,state.ano,state.mes);
+  const fechado=(l.fechamento&&l.fechamento.fechado);
+  return periodSelector()+fechamentoBar(e)+
+  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Mês <b>FECHADO</b> — somente leitura. Os valores não podem ser alterados. Use <b>↺ Reabrir</b> acima para editar.</div></div>`
+   :`<div class="hint">Preencha os valores extraídos dos PDFs. Os campos calculados aparecem automaticamente no <b>Painel</b>, <b>Painel anual</b> e <b>Histórico</b>.</div>`)+`
+  <form id="lancForm" onsubmit="return false"><fieldset ${fechado?'disabled':''} style="border:0;padding:0;margin:0;min-width:0">
+  <div class="card"><div class="head"><h3>Receita e despesas — DRE</h3></div><div class="body">
+    <div class="sechead">Receita</div><div class="grid g4">${inp(l,'receitas','RECEITAS',1)}</div>
+    <div class="sechead">Despesas / custos</div><div class="grid g4">${CUSTOS.map(([k,lab])=>inp(l,k,lab,1)).join('')}</div>
+  </div></div>
+  <div class="card"><div class="head"><h3>Composição da operação</h3></div><div class="body"><div class="grid g4">${COMPOSICAO.map(([k,lab])=>inp(l,k,lab,1)).join('')}<div class="field"><label>ESTADO DE COMPRA</label><input value="${esc(l.estadoCompra)}" data-k="estadoCompra" oninput="markDirty()" placeholder="SP"></div></div></div></div>
+  <div class="card"><div class="head"><h3>Quadro de pessoal & Bancos</h3></div><div class="body">
+    <div class="grid g4"><div class="field"><label>FUNCIONÁRIOS</label><input value="${l.funcionarios||0}" data-k="funcionarios" data-int="1" oninput="markDirty()"></div><div class="field"><label>SÓCIOS</label><input value="${l.socios||0}" data-k="socios" data-int="1" oninput="markDirty()"></div></div>
+    <div class="sechead">Bancos</div><div id="bancos">${(l.bancos||[]).map((b,i)=>bancoRow(b,i)).join('')}</div>
+    <button class="btn out sm" type="button" onclick="addBanco()">+ Adicionar banco</button>
+  </div></div>
+  <div class="card"><div class="head"><h3>Observações</h3></div><div class="body"><div class="field"><textarea rows="3" data-k="obs" oninput="markDirty()" placeholder="Anotações do mês...">${esc(l.obs)}</textarea></div></div></div>
+  ${fechado?'':`<div style="display:flex;gap:10px;justify-content:flex-end;position:sticky;bottom:14px"><button class="btn success" type="button" onclick="saveLanc()">💾 Salvar lançamento de ${MESES[state.mes]}/${state.ano}</button></div>`}
+  </fieldset></form>`;
+}
+function bancoRow(b,i){ return `<div class="grid g2" style="margin-bottom:8px" data-banco="${i}"><div class="field"><label>Banco</label><input value="${esc(b.nome)}" data-bk="nome" oninput="markDirty()"></div><div class="field"><label>Valor</label><div style="display:flex;gap:6px"><input value="${fmtNum(b.valor)}" data-bk="valor" data-money="1" oninput="markDirty()"><button class="btn danger sm" type="button" onclick="rmBanco(${i})">✕</button></div></div></div>`; }
+let dirty=false; function markDirty(){ dirty=true; }
+function addBanco(){ collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); if(!l.bancos)l.bancos=[]; l.bancos.push({nome:'',valor:0}); render(); }
+function rmBanco(i){ collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); l.bancos.splice(i,1); render(); }
+function collectLancInto(){ const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes);
+  document.querySelectorAll('#lancForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.money)l[k]=parseNum(el.value); else if(el.dataset.int)l[k]=parseInt(el.value)||0; else l[k]=el.value; });
+  if(document.querySelector('#bancos')){ const bancos=[]; document.querySelectorAll('#bancos [data-banco]').forEach(row=>{ bancos.push({nome:row.querySelector('[data-bk="nome"]').value,valor:parseNum(row.querySelector('[data-bk="valor"]').value)}); }); l.bancos=bancos; } }
+function saveLanc(){ const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); if(l.fechamento&&l.fechamento.fechado){ toast('Mês FECHADO — reabra para editar.','err'); return; } collectLancInto(); save(); dirty=false; toast('Lançamento salvo ✓','ok'); }
+
+/* ============================ HISTÓRICO ============================ */
+function collectAnos(e){ const s=new Set([state.ano]); Object.keys(e.lancamentos||{}).forEach(k=>s.add(+k.slice(0,4))); return [...s].sort((a,b)=>b-a); }
+function viewHistorico(){
+  const e=getEmp(); const anos=collectAnos(e); const rows12=yearRows(e,state.ano);
+  const linhas=[['receitas','RECEITA','money'],...CUSTOS.map(([k,lab])=>[k,lab,'money']),['__totalDesp','T= DESPESAS','moneyC'],['__lucro','L / P','moneyC'],['__pctCompras','% COMPRAS S/ RECEITA','pct'],['__difPct','DIFERENÇA (%)','pct'],['__difRs','DIFERENÇA (R$)','moneyC'],['__aliquota','ALÍQUOTA SIMPLES (%)','pct'],['__recomendacao','RECOMENDAÇÃO','txt'],['__analise','ANÁLISE','txt']];
+  function val(li,m){ const [k]=li; const l=getLancRO(e,state.ano,m); const r=rows12[m]; if(k==='receitas')return r.receitas; if(k.startsWith('__'))return r[k.slice(2)]; return Number(l[k])||0; }
+  function cell(li,m){ const [,,type]=li; const v=val(li,m);
+    if(type==='txt')return `<td style="text-align:center">${v?`<span class="badge ${v==='COMPRAR'?'buy':v==='VENDER'?'sell':v==='LUCRO FISCAL'?'lucro':'prej'}">${v}</span>`:'—'}</td>`;
+    if(type==='pct')return `<td class="${v>=0?'pos':'neg'}">${fmtPct(v)}</td>`;
+    return `<td class="${type==='moneyC'?(v>=0?'pos':'neg'):''}">${fmtNum(v)}</td>`; }
+  function totCell(li){ const [,,type]=li; if(type==='txt'||type==='pct')return '<td>—</td>'; let s=0; for(let m=0;m<12;m++)s+=val(li,m); return `<td class="${type==='moneyC'?(s>=0?'pos':'neg'):''}" style="font-weight:800">${fmtNum(s)}</td>`; }
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><button class="btn out sm" style="margin-left:auto" onclick="exportCSV()">⭳ Exportar CSV do ano</button></div>
+  <div class="scroll"><table class="tbl"><thead><tr><th>CONTROLE CONTÁBIL / ${state.ano}</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
+    ${linhas.map(li=>{const t=li[0]==='__totalDesp'||li[0]==='__lucro'; return `<tr class="${t?'total':''}"><td>${li[1]}</td>${[...Array(12)].map((_,m)=>cell(li,m)).join('')}${totCell(li)}</tr>`;}).join('')}
+  </tbody></table></div>
+  <div class="card" style="margin-top:20px"><div class="head"><h3>Composição da operação — ${state.ano}</h3></div><div class="body" style="padding:0"><div class="scroll" style="border:none;box-shadow:none">
+    <table class="tbl"><thead><tr><th>ITEM</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
+    ${COMPOSICAO.map(([k,lab])=>{let tot=0; return `<tr><td>${lab}</td>${[...Array(12)].map((_,m)=>{const v=Number(getLancRO(e,state.ano,m)[k])||0;tot+=v;return `<td>${fmtNum(v)}</td>`;}).join('')}<td style="font-weight:800">${fmtNum(tot)}</td></tr>`;}).join('')}
+    </tbody></table></div></div></div>`;
+}
+
+/* ============================ CADASTRO ============================ */
+function cfield(e,k,lab,ph,w){ return `<div class="field" ${w?`style="grid-column:span ${w}"`:''}><label>${lab}</label><input value="${esc(e[k])}" data-c="${k}" placeholder="${ph||''}"></div>`; }
+function viewCadastro(){
+  const e=getEmp(); const meta=(e.metaComprasPct==null?0.5:e.metaComprasPct);
+  const back=state.nav==='cad-empresas'?`<div style="margin-bottom:14px"><button class="btn out sm" type="button" onclick="voltarLista()">← Voltar à lista de empresas</button></div>`:'';
+  return `${back}<form id="cadForm" onsubmit="return false">
+  <div class="card"><div class="head"><h3>Identificação</h3><span class="pill">Código = mesmo código do seu sistema contábil</span></div><div class="body">
+    <div class="grid g4">
+      ${cfield(e,'codigo','Código (sistema contábil)','ex.: 585')}
+      <div class="field"><label>Regime fiscal</label><select data-c="regimeFiscal">${['Simples Nacional','MEI','Lucro Presumido','Lucro Real'].map(o=>`<option ${e.regimeFiscal===o?'selected':''}>${o}</option>`).join('')}</select></div>
+      ${cfield(e,'responsavel','Responsável','Nome do responsável')}
+      <div class="field"><label>Status</label><select data-c="ativo" data-bool="1"><option value="1" ${e.ativo!==false?'selected':''}>Ativo</option><option value="0" ${e.ativo===false?'selected':''}>Inativo</option></select></div>
+      <div class="field"><label>Meta % compras s/ receita</label><input value="${(meta*100).toString().replace('.',',')}" data-c="metaComprasPct" data-pct="1" placeholder="50"></div>
+    </div>
+    <div class="sechead">CNPJ & atualização pela Receita Federal</div>
+    <div class="cnpjrow" style="max-width:560px">
+      <input id="cnpjLookup" data-c="cnpj" value="${esc(e.cnpj)}" placeholder="00.000.000/0000-00" onkeydown="if(event.key==='Enter'){event.preventDefault();doBuscarCNPJ();}">
+      <button class="btn" type="button" onclick="doBuscarCNPJ()">🔎 Atualizar pela Receita</button>
+    </div>
+    <div id="cnpjStatus" style="margin-top:8px;font-size:12px;color:#64748b">Consulta a <b>BrasilAPI</b> (base da Receita) e preenche razão social, CNAE, natureza jurídica, abertura, <b>endereço completo</b>, capital social e sócios. Requer internet.</div>
+  </div></div>
+  ${isDemais(e)?`<div class="card"><div class="head"><h3>Implantação — Saldo credor de ICMS</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
+    <div class="hint">Informe o <b>saldo credor de ICMS acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
+    <div class="grid g4">
+      <div class="field"><label>SALDO CREDOR DE ICMS (implantação)</label><input value="${e.icmsImplantValor?fmtNum(e.icmsImplantValor):''}" data-c="icmsImplantValor" data-money="1" placeholder="0,00"></div>
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.icmsImplantComp||'')}" data-c="icmsImplantComp"></div>
+    </div>
+  </div></div>`:''}
+  <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">
+    <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
+    <div id="cadPdfStatus" style="margin-top:10px;font-size:12px;color:#64748b"></div>
+  </div></div>
+  <div class="card"><div class="head"><h3>Dados complementares</h3></div><div class="body"><div class="grid g4">
+      ${cfield(e,'razaoSocial','Razão social','',2)}${cfield(e,'ie','Inscrição estadual')}${cfield(e,'im','Inscrição municipal')}
+      ${cfield(e,'cnae','CNAE principal','',2)}${cfield(e,'ramo','Ramo de atividade','',2)}
+      ${cfield(e,'endereco','Endereço','',4)}
+      ${cfield(e,'dataAbertura','Data de abertura','dd/mm/aaaa')}${cfield(e,'tipoJuridico','Tipo jurídico / Natureza','LTDA / SLU / EI')}${cfield(e,'capitalSocial','Capital social')}
+  </div></div></div>
+  <div class="card"><div class="head"><h3>Sócios</h3><button class="btn out sm" type="button" style="margin-left:auto" onclick="addSocio()">+ Sócio</button></div><div class="body"><div id="socios">${(e.socios||[]).map((s,i)=>socioBlock(s,i)).join('')||'<div style="color:#64748b;font-size:12px">Nenhum sócio cadastrado.</div>'}</div></div></div>
+  <div style="display:flex;gap:10px;justify-content:space-between;position:sticky;bottom:14px"><button class="btn danger" type="button" onclick="delEmpresa()">🗑 Excluir empresa</button><button class="btn success" type="button" onclick="saveCad()">💾 Salvar cadastro</button></div>
+  </form>`;
+}
+function socioBlock(s,i){ return `<div class="socio" data-socio="${i}"><button class="btn danger sm rm" type="button" onclick="rmSocio(${i})">✕</button><div class="grid g4">
+    <div class="field" style="grid-column:span 2"><label>Nome do sócio ${i+1}</label><input value="${esc(s.nome)}" data-sk="nome"></div>
+    <div class="field"><label>CPF</label><input value="${esc(s.cpf)}" data-sk="cpf"></div><div class="field"><label>Nascimento</label><input value="${esc(s.nascimento)}" data-sk="nascimento" placeholder="dd/mm/aaaa"></div>
+    <div class="field"><label>Cotas (R$)</label><input value="${esc(s.cotasValor)}" data-sk="cotasValor"></div><div class="field"><label>Cotas (%)</label><input value="${esc(s.cotasPct)}" data-sk="cotasPct"></div>
+    <div class="field" style="grid-column:span 2"><label>Qualificação / Endereço</label><input value="${esc(s.endereco)}" data-sk="endereco"></div></div></div>`; }
+function collectCadInto(){ const e=getEmp(); if(!e)return; document.querySelectorAll('#cadForm [data-c]').forEach(el=>{ const k=el.dataset.c; if(el.dataset.pct)e[k]=(parseNum(el.value)||0)/100; else if(el.dataset.bool)e[k]=(el.value==='1'); else if(el.dataset.money)e[k]=parseNum(el.value); else e[k]=el.value; }); const socios=[]; document.querySelectorAll('#socios [data-socio]').forEach(b=>{ const o={}; b.querySelectorAll('[data-sk]').forEach(el=>o[el.dataset.sk]=el.value); socios.push(o); }); e.socios=socios; }
+function addSocio(){ collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
+function rmSocio(i){ collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }
+function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selecionada.','err'); return; } collectCadInto(); if(!e.razaoSocial || !e.razaoSocial.trim()){ toast('⚠ Informe a Razão social para salvar.','err'); const inp=document.querySelector('#cadForm [data-c="razaoSocial"]'); if(inp){ inp.focus(); inp.style.borderColor='#dc2626'; } return; } save(); setTop(e); renderEmpList(); toast('Cadastro salvo ✓','ok'); }
+
+/* ============================ CONSULTA CNPJ (BrasilAPI · ReceitaWS) ============================ */
+function fmtCnpj14(d){ d=String(d||'').replace(/\D/g,'').padStart(14,'0'); return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'); }
+function isoToBr(s){ if(!s)return ''; const m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; }
+function fmtCep(c){ c=String(c||'').replace(/\D/g,''); return c.length===8?c.replace(/^(\d{5})(\d{3})$/,'$1-$2'):c; }
+function montaEndereco(p){ return [ [p.tipo,p.logradouro].filter(Boolean).join(' '), p.numero?(', '+p.numero):'', p.complemento?(' '+p.complemento):'', p.bairro?(' - '+p.bairro):'', (p.municipio||p.uf)?(', '+[p.municipio,p.uf].filter(Boolean).join('/')):'', p.cep?(' - CEP '+fmtCep(p.cep)):'' ].join('').replace(/\s+/g,' ').trim().replace(/^,\s*/,''); }
+function mapBrasilAPI(j){
+  return { razaoSocial:j.razao_social||'', cnpj:fmtCnpj14(j.cnpj),
+    cnae:(j.cnae_fiscal?String(j.cnae_fiscal):'')+(j.cnae_fiscal_descricao?(' - '+j.cnae_fiscal_descricao):''),
+    ramo:j.cnae_fiscal_descricao||'', tipoJuridico:j.natureza_juridica||'', dataAbertura:isoToBr(j.data_inicio_atividade),
+    endereco:montaEndereco({tipo:j.descricao_tipo_de_logradouro,logradouro:j.logradouro,numero:j.numero,complemento:j.complemento,bairro:j.bairro,municipio:j.municipio,uf:j.uf,cep:j.cep}),
+    capitalSocial:j.capital_social!=null?('R$ '+Number(j.capital_social).toLocaleString('pt-BR',{minimumFractionDigits:2})):'',
+    regimeFiscal:j.opcao_pelo_mei?'MEI':(j.opcao_pelo_simples?'Simples Nacional':''),  // a Receita só informa MEI/Simples; Real×Presumido fica com o que estiver cadastrado
+    situacao:j.descricao_situacao_cadastral||'',
+    socios:(j.qsa||[]).map(s=>({nome:s.nome_socio||'',cpf:'',nascimento:'',cotasValor:'',cotasPct:'',endereco:s.qualificacao_socio||''})) };
+}
+function mapReceitaWS(j){
+  if(j.status==='ERROR')throw new Error(j.message||'CNPJ não encontrado');
+  const ap=(j.atividade_principal&&j.atividade_principal[0])||{};
+  return { razaoSocial:j.nome||'', cnpj:j.cnpj||'', cnae:[ap.code,ap.text].filter(Boolean).join(' - '),
+    ramo:ap.text||'', tipoJuridico:j.natureza_juridica||'', dataAbertura:j.abertura||'',
+    endereco:montaEndereco({logradouro:j.logradouro,numero:j.numero,complemento:j.complemento,bairro:j.bairro,municipio:j.municipio,uf:j.uf,cep:j.cep}),
+    capitalSocial:j.capital_social?('R$ '+j.capital_social):'',
+    regimeFiscal:(j.simei&&j.simei.optante)?'MEI':((j.simples&&j.simples.optante)?'Simples Nacional':''),  // Real×Presumido não vem da Receita — preserva o cadastro
+    situacao:j.situacao||'',
+    socios:(j.qsa||[]).map(s=>({nome:s.nome||'',cpf:'',nascimento:'',cotasValor:'',cotasPct:'',endereco:s.qual||''})) };
+}
+async function buscarCNPJ(raw){
+  const d=String(raw||'').replace(/\D/g,'');
+  if(d.length!==14) throw new Error('CNPJ inválido — informe os 14 dígitos.');
+  try{ const r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+d); if(r.ok) return mapBrasilAPI(await r.json()); if(r.status===404) throw new Error('CNPJ não encontrado na base da Receita.'); }catch(e){ if(/não encontrado/.test(e.message))throw e; }
+  try{ const r=await fetch('https://receitaws.com.br/v1/cnpj/'+d); if(r.ok) return mapReceitaWS(await r.json()); }catch(e){}
+  throw new Error('Não consegui consultar (sem internet ou rede do escritório bloqueando o serviço). Use PDF ou preencha manualmente.');
+}
+function applyCNPJData(e,o){ ['razaoSocial','cnpj','cnae','ramo','tipoJuridico','dataAbertura','endereco','capitalSocial','regimeFiscal'].forEach(k=>{ if(o[k])e[k]=o[k]; }); if(o.socios&&o.socios.length)e.socios=o.socios; if(o.situacao)e.ativo=/ATIVA/i.test(o.situacao); }
+async function doBuscarCNPJ(){
+  const e0=getEmp(); if(!e0){ toast('Nenhuma empresa selecionada.','err'); return; }
+  const inp=document.querySelector('#cnpjLookup'); const raw=inp?inp.value:''; const st=document.querySelector('#cnpjStatus');
+  if(st){ st.innerHTML='⏳ Consultando a Receita Federal...'; }
+  collectCadInto();
+  try{
+    const o=await buscarCNPJ(raw);
+    // dedup por CNPJ
+    const dig=normCnpj(o.cnpj); let e=e0;
+    const existente=db.empresas.find(x=>x.id!==e0.id && normCnpj(x.cnpj)===dig);
+    if(existente){ const ehBranco=!e0.razaoSocial && Object.keys(e0.lancamentos||{}).length===0; if(ehBranco)db.empresas=db.empresas.filter(x=>x.id!==e0.id); state.empId=existente.id; e=existente; }
+    applyCNPJData(e,o); save(); setTop(e); renderEmpList(); render();
+    toast('Dados da Receita preenchidos ✓ — confira e clique em Salvar','ok');
+  }catch(err){ const s=document.querySelector('#cnpjStatus'); if(s)s.innerHTML='<span style="color:#dc2626">✕ '+esc(err.message)+'</span>'; toast('Falha na consulta do CNPJ.','err'); }
+}
+function novaEmpresaObj(){ return {id:uid(),codigo:'',razaoSocial:'',cnpj:'',responsavel:'',regimeFiscal:'Simples Nacional',metaComprasPct:0.5,socios:[],lancamentos:{}}; }
+function irParaEditar(id){ const e=novaEmpresaObj(); if(id)return; } // placeholder (não usado)
+function abrirNovaCadastro(prep){ const e=novaEmpresaObj(); db.empresas.push(e); save(); state.nav='cad-empresas'; state.empId=e.id; renderSideNav(); renderTop(); render(); if(prep)setTimeout(prep,160); }
+function newEmpresa(){ abrirNovaCadastro(); toast('Nova empresa — preencha o cadastro (código e responsável inclusos).'); }
+function newEmpresaPDF(){ abrirNovaCadastro(()=>{ const i=$('#cadPdfFile'); if(i)i.click(); }); toast('Selecione o PDF (PGDAS-D, Relatório Domínio ou Cartão CNPJ).'); }
+function newEmpresaCNPJ(){ abrirNovaCadastro(()=>{ const i=document.querySelector('#cnpjLookup'); if(i)i.focus(); }); toast('Digite o CNPJ e clique em Atualizar pela Receita.'); }
+function irParaDiag(id, ano, mes){ const e=db.empresas.find(x=>x.id===id); if(!e)return; closePopup(); if(ano!=null)state.ano=+ano; if(mes!=null)state.mes=+mes; state.nav=(e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional')?'diag-demais':'diag-simples'; renderSideNav(); abrirDiag(id); }
+function delEmpresa(){ const e=getEmp(); if(!e)return; confirmModal('Excluir empresa',`Excluir "${e.razaoSocial||'(sem nome)'}" e todos os lançamentos? Não pode ser desfeito.`,()=>{ db.empresas=db.empresas.filter(x=>x.id!==state.empId); state.empId=null; state.nav='cad-empresas'; save(); renderSideNav(); renderTop(); render(); toast('Empresa excluída.'); }); }
+function initCadPdf(){ const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if(!drop)return;
+  drop.onclick=()=>file.click();
+  file.onchange=ev=>{ if(ev.target.files.length)readCadPDFs(ev.target.files); ev.target.value=''; };
+  ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+  drop.addEventListener('drop',e=>{ const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'); if(fs.length)readCadPDFs(fs); else toast('Solte um ou mais PDFs.','err'); }); }
+async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]); if(files.length<2)return;
+  const e=getEmp(); let extra=0; for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj))){ applyDocMes(e,o); extra++; } }catch(err){} }
+  if(extra){ save(); render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
+async function readCadPDF(f){
+  const st=$('#cadPdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet). Preencha manualmente.</span>'; return; }
+  st.textContent='Lendo "'+f.name+'"...';
+  try{ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let text=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); text+=c.items.map(i=>i.str).join(' ')+'\n'; }
+    collectCadInto();
+    const pg=parseDoc(text, f.name);
+    if(pg){  // ---- documento reconhecido (PGDAS-D / Domínio / Comparativo) ----
+      const existente=db.empresas.find(x=>x.id!==state.empId && pg.cnpj && normCnpj(x.cnpj)===normCnpj(pg.cnpj));
+      let alvo=getEmp();
+      const ehBranco = alvo && !alvo.razaoSocial && Object.keys(alvo.lancamentos||{}).length===0;
+      if(existente){ if(ehBranco){ db.empresas=db.empresas.filter(x=>x.id!==state.empId); } state.empId=existente.id; alvo=existente; }
+      applyDocCadastro(alvo,pg);
+      applyDocMes(alvo,pg);
+      if(pg.mes!=null){ state.ano=pg.ano; state.mes=pg.mes; }
+      save(); renderEmpList(); setTop(alvo); render();
+      const st2=$('#cadPdfStatus');
+      const acoes=(pg.mes!=null)?`<div style="margin-top:10px;display:flex;gap:8px"><button class="btn success sm" onclick="setView('painel')">Ver painel de ${MESES[pg.mes]}/${pg.ano}</button><button class="btn out sm" onclick="setView('lancamento')">Conferir lançamento</button></div>`:'';
+      if(st2)st2.innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido${existente?' — empresa já existia, dados atualizados':''}.</div>`+docResumo(pg)+acoes;
+      toast('Importado: '+pg.tipoNome+(pg.mes!=null?' · '+MESES[pg.mes]+'/'+pg.ano:'')+' ✓','ok');
+      return;
+    }
+    // ---- fallback: Cartão CNPJ / Contrato Social ----
+    const d=extractCadastro(text); const e=getEmp(); let n=0;
+    Object.keys(d).forEach(k=>{ if(d[k]){ e[k]=d[k]; n++; } });
+    save(); render(); const st2=$('#cadPdfStatus'); if(st2)st2.innerHTML=n?`✓ <b>${n}</b> campo(s) preenchido(s) a partir de <b>${esc(f.name)}</b>. Confira e clique em <b>Salvar cadastro</b>.`:`Li o PDF mas não reconheci os campos padrão. Preencha manualmente.`;
+    if(n)toast(n+' campo(s) preenchido(s) do PDF ✓','ok');
+  }catch(err){ console.error(err); const s=$('#cadPdfStatus'); if(s)s.innerHTML='<span style="color:#dc2626">Não consegui ler este PDF (pode ser imagem/digitalizado). Preencha manualmente.</span>'; }
+}
+function clean(s){ return (s||'').replace(/\s+/g,' ').trim(); }
+function extractCadastro(text){
+  const t=text.replace(/ /g,' ').replace(/\s+/g,' ');
+  const out={};
+  const cnpj=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(cnpj)out.cnpj=cnpj[0];
+  let m;
+  m=t.match(/NOME EMPRESARIAL\s*:?\s*(.+?)\s*(?:T[IÍ]TULO DO ESTABELECIMENTO|NOME DE FANTASIA|PORTE|DATA DE ABERTURA|C[ÓO]DIGO E DESCRI)/i); if(m)out.razaoSocial=clean(m[1]);
+  if(!out.razaoSocial){ m=t.match(/(?:RAZ[ÃA]O SOCIAL|DENOMINA[ÇC][ÃA]O)\s*:?\s*(.+?)\s*(?:CNPJ|NIRE|COM SEDE|,)/i); if(m)out.razaoSocial=clean(m[1]); }
+  m=t.match(/ATIVIDADE ECON[ÔO]MICA PRINCIPAL\s*:?\s*([\d\.\-\/]{7,}\s*-\s*.+?)\s*(?:C[ÓO]DIGO E DESCRI[ÇC][ÃA]O DAS ATIVIDADES|C[ÓO]DIGO E DESCRI[ÇC][ÃA]O DA NATUREZA|LOGRADOURO)/i); if(m){ out.cnae=clean(m[1]); out.ramo=clean(m[1].replace(/^[\d\.\-\/]+\s*-\s*/,'')); }
+  m=t.match(/NATUREZA JUR[ÍI]DICA\s*:?\s*(.+?)\s*(?:LOGRADOURO|ENTE FEDERATIVO|DATA|N[ÚU]MERO)/i); if(m)out.tipoJuridico=clean(m[1]);
+  m=t.match(/DATA DE ABERTURA\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i); if(m)out.dataAbertura=m[1];
+  const log=t.match(/LOGRADOURO\s*:?\s*(.+?)\s*N[ÚU]MERO\s*:?\s*(.+?)\s*(?:COMPLEMENTO\s*:?\s*(.*?)\s*)?CEP\s*:?\s*([\d\.\-]+)\s*BAIRRO(?:\/DISTRITO)?\s*:?\s*(.+?)\s*MUNIC[ÍI]PIO\s*:?\s*(.+?)\s*UF\s*:?\s*([A-Z]{2})/i);
+  if(log){ const compl=clean(log[3])&&clean(log[3])!=='****'?', '+clean(log[3]):''; out.endereco=`${clean(log[1])}, ${clean(log[2])}${compl} - ${clean(log[5])}, ${clean(log[6])}/${log[7]} - CEP ${log[4]}`; }
+  m=t.match(/INSCRI[ÇC][ÃA]O ESTADUAL\s*:?\s*([\d\.\-\/]{6,})/i); if(m)out.ie=clean(m[1]);
+  m=t.match(/INSCRI[ÇC][ÃA]O MUNICIPAL\s*:?\s*([\d\.\-\/]{4,})/i); if(m)out.im=clean(m[1]);
+  m=t.match(/CAPITAL SOCIAL\s*(?:R\$)?\s*:?\s*(?:de\s*)?(?:R\$)?\s*([\d\.]+,\d{2})/i); if(m)out.capitalSocial='R$ '+m[1];
+  return out;
+}
+function showRawCad(txt){ confirmModal('Texto extraído do PDF', txt.slice(0,1500)+'…', ()=>{}); $('#mMsg').style.whiteSpace='pre-wrap'; $('#mMsg').style.fontFamily='ui-monospace,monospace'; $('#mMsg').style.fontSize='11px'; $('#mMsg').style.maxHeight='300px'; $('#mMsg').style.overflow='auto'; }
+
+/* ============================ PARSERS DE PDF (PGDAS-D · Domínio Simples · Comparativo) ============================ */
+function normCnpj(s){ return String(s||'').replace(/\D/g,''); }
+function cnpjRaiz(s){ return normCnpj(s).slice(0,8); }            // 8 primeiros dígitos = matriz+filiais do mesmo grupo
+function cnpjFilial(s){ const d=normCnpj(s); return d.length>=12?d.slice(8,12):''; }   // sufixo 0001/0002...
+const ACUM_FIELDS=['receita','compras','outrasDespesas2','outrasDespesas3','creditoICMSmes','vendasReceita','icmsDebito','icmsDebitoRemessas','creditoIcmsRemDevol','devolucao'];
+// Acumula por CNPJ da mesma raiz (matriz + filiais): guarda snapshot por filial e recalcula o campo = SOMA de todas as filiais
+function aplicarGrupo(l,o,campos){
+  l.grupo=l.grupo||{}; const g=(l.grupo[o.tipo]=l.grupo[o.tipo]||{});
+  const key=normCnpj(o.cnpj)||'unico';
+  const snap={}; campos.forEach(k=>{ if(o[k]!=null)snap[k]=Number(o[k])||0; }); g[key]=snap;   // reimportar a mesma filial substitui a dela
+  campos.forEach(k=>{ let s=0; Object.keys(g).forEach(kk=>{ s+=Number(g[kk][k])||0; }); l[k]=s; }); // total do grupo
+}
+function parseDoc(raw, filename){
+  const t=raw.replace(/\s+/g,' ').trim();
+  if(/Comparativo de Entradas e Sa[íi]das/i.test(t)) return parseComparativo(t, filename);
+  if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(t)) return parseEFDPisCofins(t);
+  if(/EXTRATO MENSAL|Total Geral Proventos|Folha de Pagamento|Folha de Pr[óo]-?\s?Labore|N[úu]mero de empregados|Total de S[óo]cios/i.test(t)) return parseFolha(t, filename);
+  if(/Extrato do Simples Nacional|PGDAS-?D|Programa Gerador do Documento de Arrecada[çc][ãa]o do Simples Nacional|Per[íi]odo de Apura[çc][ãa]o \(PA\)|Receita Bruta Informada/i.test(t)) return parsePGDASD(t, filename);
+  if(/Simples Nacional a recolher|Receita Tributada Total/i.test(t)) return parseDominio(t, filename);
+  return null;
+}
+/* ===== LUCRO REAL: Resumo por Acumulador (extração POSICIONAL) + EFD PIS/COFINS ===== */
+async function pdfPositions(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; const pages=[]; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); pages.push(c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str,x:it.transform[4],y:it.transform[5]}))); } return pages; }
+function reconstructRows(items){ const rows=[]; items.slice().sort((a,b)=>b.y-a.y).forEach(it=>{ let row=rows.find(r=>Math.abs(r.y-it.y)<=2.5); if(!row){row={y:it.y,items:[]};rows.push(row);} row.items.push(it); }); rows.forEach(r=>r.items.sort((a,b)=>a.x-b.x)); return rows.map(r=>r.items.map(t=>t.s).join(' ')); }
+function classAcum(cfop, desc){
+  const u=(desc||'').toUpperCase();
+  if(/\d{1,2}\.\d{2}\/\d+/.test(cfop))return 'SERVTOMADO';                 // serviço tomado (LC N.NN/xxxx)
+  if(/^[123]35[1-6]$/.test(cfop)||/AQUIS\s*SERV\s*TRANSP/.test(u))return 'TRANSPORTE';    // aquis. serv. transporte: 1351-1356 (estado), 2351-2356 (interestadual), 3351-3356 (exterior)
+  if(/^[12]2\d\d$/.test(cfop))return 'DEVOLVENDA';                          // 1202/2202 devolução de venda (entradas)
+  if(/^[56]2\d\d$/.test(cfop))return 'DEVOLCOMPRA';                         // 5202/6202 devolução de compra (saídas)
+  if(/^[56]1\d\d$/.test(cfop))return 'VENDA';                              // 51xx/61xx vendas
+  if(/COMPRA/.test(u)||/^[12]10\d$/.test(cfop))return 'COMPRA';            // 1102/2102 compra
+  return 'OUTRA';                                                          // remessas/retornos/outras
+}
+function parseAcumulador(pages){
+  const lines=[]; pages.forEach(items=>reconstructRows(items).forEach(l=>lines.push(l)));
+  const full=lines.join(' ');
+  const o={tipo:'acumulador',tipoNome:'Resumo por Acumulador (Lucro Real)',itens:[]};
+  const cnpj=full.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(cnpj)o.cnpj=cnpj[0];
+  const per=full.match(/Per[íi]odo:\s*\d{2}\/(\d{2})\/(\d{4})/i); if(per){o.mes=+per[1]-1;o.ano=+per[2];}
+  const moneyG=/\d{1,3}(?:\.\d{3})*,\d{2}/g;
+  let sec=null; const cats={}; let icmsEnt=0,icmsSai=0,icmsRemDevEnt=0;
+  const add=(cat,secc,c,i)=>{ const k=secc+':'+cat; (cats[k]=cats[k]||{c:0,i:0}); cats[k].c+=c; cats[k].i+=i; };
+  lines.forEach(line=>{
+    const u=line.toUpperCase().trim();
+    if(u==='ENTRADAS'){sec='E';return;}
+    if(/^SA[ÍI]DAS$/.test(u)){sec='S';return;}
+    if(!sec)return;
+    const cfopM=line.match(/([12567]\d{3}|\d{1,2}\.\d{2}\/\d+)\s+-\s+/);   // exige "CFOP - " (linha de acumulador)
+    if(!cfopM)return;                                                     // sem CFOP = cabeçalho/total → ignora
+    const cfop=cfopM[1];
+    const monies=(line.match(moneyG)||[]).map(parseNum);
+    if(monies.length<6)return;
+    const contabil=monies[0], icms=monies[2]; const cat=classAcum(cfop, line);
+    add(cat,sec,contabil,icms);
+    o.itens.push({sec,cat,cfop,contabil,icms});
+    if(sec==='E'){ icmsEnt+=icms; if(cat==='DEVOLVENDA'||cat==='OUTRA')icmsRemDevEnt+=icms; }
+    if(sec==='S')icmsSai+=icms;
+  });
+  const g=k=>(cats[k]||{c:0,i:0});
+  const vendas=g('S:VENDA').c, vendasICMS=g('S:VENDA').i, devolVenda=g('E:DEVOLVENDA').c, compras=g('E:COMPRA').c, devolCompra=g('S:DEVOLCOMPRA').c;
+  o.receita=Math.max(0,vendas-devolVenda);
+  o.compras=Math.max(0,compras-devolCompra);
+  o.vendasReceita=vendas;
+  o.outrasDespesas2=g('E:TRANSPORTE').c;
+  o.outrasDespesas3=g('E:SERVTOMADO').c;
+  o.icmsDebito=vendasICMS;
+  o.icmsDebitoRemessas=Math.max(0,icmsSai-vendasICMS);
+  o.creditoICMSmes=Math.max(0,icmsEnt-icmsRemDevEnt);   // crédito ICMS operacional do mês (entradas − remessas/devolução)
+  o.creditoIcmsRemDevol=icmsRemDevEnt;                   // crédito ICMS de remessas/retornos + devolução de venda
+  o.devolucao=devolVenda;
+  return o;
+}
+function parseEFDPisCofins(t){
+  t=t.replace(/\s+/g,' ');
+  const o={tipo:'efdpiscofins',tipoNome:'Demonstrativo EFD PIS/COFINS (créditos)'};
+  const cnpj=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(cnpj)o.cnpj=cnpj[0];
+  const per=t.match(/Compet[êe]ncia:\s*(\d{2})\/(\d{4})/i); if(per){o.mes=+per[1]-1;o.ano=+per[2];}
+  const cofinsIdx=t.search(/APURA[ÇC][ÃA]O DO COFINS/i);
+  let m; const re=/Total do Cr[ée]dito para o Per[íi]odo Seguinte\s*([\d.]+,\d{2})/gi;
+  while((m=re.exec(t))){ const v=parseNum(m[1]); if(cofinsIdx>=0 && m.index>cofinsIdx)o.creditoCOFINS=v; else o.creditoPIS=v; }
+  return o;
+}
+// RBT12 = maior valor numa janela ao redor do rótulo "(RBT12)" (ordem varia entre documentos)
+function rbt12Janela(t){ const i=t.indexOf('(RBT12)'); if(i<0)return null; const win=t.slice(Math.max(0,i-46), i+48); const vals=(win.match(/[\d.]+,\d{2}/g)||[]).map(parseNum).filter(v=>v>0); return vals.length?Math.max.apply(null,vals):null; }
+// DAS/Simples = valor do débito; nunca a receita. Ordem do pdf.js varia, então testamos vários pontos e descartamos o que for igual à receita.
+function dasSimples(t, receita){
+  const cand=[];
+  let m=t.match(/Valor Total do D[ée]bito Declarado \(R\$\)\s*([\d.]+,\d{2})\s*([\d.]+,\d{2})/i); if(m){ cand.push(parseNum(m[1])); cand.push(parseNum(m[2])); }
+  m=t.match(/([\d.]+,\d{2})\s*Parcela\s*1\b/i); if(m)cand.push(parseNum(m[1]));           // extrato/declaratório: total do débito vem antes de "Parcela 1"
+  m=t.match(/Discrimina[çc][ãa]o dos Valores Calculados no DAS Gerado[^\d]*([\d.]+,\d{2})/i); if(m)cand.push(parseNum(m[1]));
+  m=t.match(/Valor Total do D[ée]bito Declarado \(R\$\)\s*([\d.]+,\d{2})/i); if(m)cand.push(parseNum(m[1]));
+  const ok=cand.filter(v=>v>0 && (receita==null||Math.abs(v-receita)>0.01));
+  return ok.length?ok[0]:null;
+}
+function parsePGDASD(t, filename){
+  const o={tipo:'pgdasd', tipoNome:'Extrato/Declaração do Simples (PGDAS-D)'}; let m;
+  m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(m)o.cnpj=m[0];
+  // Razão social + data de abertura — layout inline (Extrato) OU empilhado (Declaratório: rótulos juntos, valores depois)
+  m=t.match(/Nome [Ee]mpresarial:\s*([^:]+?)\s*Data de [Aa]bertura[^:]*:\s*(\d{2}\/\d{2}\/\d{4})/i);
+  if(m){ o.razaoSocial=clean(m[1]); o.dataAbertura=m[2]; }
+  else { m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\s+([A-ZÀ-Ú0-9][A-ZÀ-Ú0-9 &.,'\/-]+?)\s+(\d{2}\/\d{2}\/\d{4})/);
+    if(m){ o.razaoSocial=clean(m[1]); o.dataAbertura=m[2]; }
+    else { m=t.match(/Nome [Ee]mpresarial:\s*([A-ZÀ-Ú0-9][^:]+?)\s*(?:T[íi]tulo|Data|Optante|Regime|Porte)/i); if(m)o.razaoSocial=clean(m[1]); } }
+  if(!o.dataAbertura){ m=t.match(/Data de [Aa]bertura[^:]*:\s*(\d{2}\/\d{2}\/\d{4})/i); if(m)o.dataAbertura=m[1]; }
+  m=t.match(/Munic[íi]pio:\s*(.+?)\s*(?:UF|Sublimite)/i); if(m)o.municipio=clean(m[1]);
+  m=t.match(/\bUF:\s*([A-Z]{2})\b/); if(m)o.uf=m[1];
+  // Período: formato "(PA): MM/AAAA"  OU  faixa "DD/MM/AAAA a DD/MM/AAAA"
+  m=t.match(/Per[íi]odo de Apura[çc][ãa]o \(PA\):\s*(\d{2})\/(\d{4})/i);
+  if(m){ o.mes=+m[1]-1; o.ano=+m[2]; }
+  else { m=t.match(/Per[íi]odo de Apura[çc][ãa]o:\s*\d{2}\/(\d{2})\/(\d{4})/i); if(m){ o.mes=+m[1]-1; o.ano=+m[2]; } }
+  if(o.mes==null && filename){ const fm=filename.match(/(\d{2})(20\d{2})(?=\D*$)/); if(fm){ o.mes=+fm[1]-1; o.ano=+fm[2]; } }
+  // RECEITA = total do PA. "Receita Bruta Informada" é POR ATIVIDADE (parcial em empresas com várias atividades) → NÃO usar como primária.
+  m=t.match(/\(RPA\)\s*-?\s*Compet[êe]ncia\s*([\d.]+,\d{2})/i); if(m)o.receita=parseNum(m[1]);                                   // RPA total (mais confiável)
+  if(o.receita==null){ m=t.match(/Valor Total do D[ée]bito Declarado \(R\$\)\s*([\d.]+,\d{2})/i); if(m)o.receita=parseNum(m[1]); } // Resumo: 1º valor = Receita Bruta Auferida
+  if(o.receita==null){ m=t.match(/Receita Bruta Informada:\s*R?\$?\s*([\d.]+,\d{2})/i); if(m)o.receita=parseNum(m[1]); }          // último recurso (atividade única)
+  o.simples=dasSimples(t, o.receita);
+  o.rbt12=rbt12Janela(t); o.rbt12p=o.rbt12;
+  m=t.match(/N[úu]mero:\s*(\d{10,})/i); if(m)o.dasNumero=m[1];
+  m=t.match(/Data de Vencimento:\s*(\d{2}\/\d{2}\/\d{4})/i); if(m)o.vencimento=m[1];
+  return o;
+}
+function parseDominio(t, filename){
+  const o={tipo:'dominio', tipoNome:'Relatório Simples Nacional (Domínio)'}; let m;
+  m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(m)o.cnpj=m[0];
+  m=t.match(/Per[íi]odo:\s*([A-ZÀ-Ú][^\d]+?)\s*\d{2}\.\d{3}\.\d{3}\/\d{4}/); if(m)o.razaoSocial=clean(m[1]);
+  if(!o.razaoSocial){ m=t.match(/\d{2}\/\d{2}\/\d{4}\s+([A-ZÀ-Ú][A-ZÀ-Ú0-9 &.,'\/-]+?)\s*CNPJ:/); if(m)o.razaoSocial=clean(m[1]); }
+  m=t.match(/In[íi]cio das atividades:\s*(\d{2}\/\d{2}\/\d{4})/i); if(m)o.dataAbertura=m[1];
+  if(!o.dataAbertura){ m=t.match(/\/\d{4}-\d{2}\s*(\d{2}\/\d{2}\/\d{4})/); if(m)o.dataAbertura=m[1]; }
+  m=t.match(/(\d{2})\/(20\d{2})\s*SIMPLES NACIONAL/i); if(m){ o.mes=+m[1]-1; o.ano=+m[2]; }
+  if(o.mes==null && filename){ const fm=filename.match(/(\d{2})(20\d{2})\D*$/); if(fm){ o.mes=+fm[1]-1; o.ano=+fm[2]; } }
+  m=t.match(/Receita Tributada Total:\s*([\d.]+,\d{2})/i); if(m)o.receita=parseNum(m[1]);
+  m=t.match(/Receita Tributada Total:\s*[\d.]+,\d{2}\s*Al[íi]quota:\s*(\d{1,2},\d+)/i); if(m)o.aliquotaPct=parseFloat(m[1].replace(',','.'))/100;
+  m=t.match(/([\d.]+,\d{2})\s*Simples Nacional a recolher/i); if(m)o.simples=parseNum(m[1]);
+  if(o.simples==null){ m=t.match(/([\d.]+,\d{2})\s*Simples Nacional Total/i); if(m)o.simples=parseNum(m[1]); }
+  if(o.simples==null){ m=t.match(/Simples Nacional Total:\s*([\d.]+,\d{2})/i); if(m)o.simples=parseNum(m[1]); }
+  o.rbt12=rbt12Janela(t); o.rbt12p=o.rbt12;
+  return o;
+}
+function cfopExcluir(cfop){ // devoluções (x-2xx) e remessas/retornos
+  const fim=(cfop.split('-')[1]||'');
+  if(/^2/.test(fim))return true;
+  if(['151','152','551','552','553','554','555','556','657','658'].includes(fim))return true;
+  if(/^9(0[1-9]|1[0-9]|2[0-9])$/.test(fim))return true;
+  return false;
+}
+function somaSecao(allvals, cfops, total){
+  if(!cfops.length||total==null) return {valor:null,itens:cfops.map(c=>({cfop:c,valor:null,excluir:cfopExcluir(c)}))};
+  const n=cfops.length; let win=null;
+  for(let i=0;i+n<=allvals.length;i++){ const w=allvals.slice(i,i+n); if(Math.abs(w.reduce((a,b)=>a+b,0)-total)<0.02){ win=w; break; } }
+  if(!win) return {valor:null,itens:cfops.map(c=>({cfop:c,valor:null,excluir:cfopExcluir(c)}))};
+  const itens=cfops.map((c,i)=>({cfop:c,valor:win[i],excluir:cfopExcluir(c)}));
+  return {valor:itens.filter(x=>!x.excluir).reduce((a,b)=>a+(b.valor||0),0), itens};
+}
+function parseComparativo(t){
+  const o={tipo:'comparativo', tipoNome:'Comparativo de Entradas e Saídas'}; let m;
+  m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(m)o.cnpj=m[0];
+  m=t.match(/^\s*([A-ZÀ-Ú][A-ZÀ-Ú0-9 &.,'\/-]+?)\s*CNPJ/i); if(m)o.razaoSocial=clean(m[1]);
+  m=t.match(/\d{2}\/(\d{2})\/(\d{4})\s*at[ée]/i); if(m){ o.mes=+m[1]-1; o.ano=+m[2]; }
+  const totEntM=t.match(/Total de Entradas:\s*([\d.]+,\d{2})/i); const totSaiM=t.match(/Total de Sa[íi]das:\s*([\d.]+,\d{2})/i);
+  o.totalEntradas=totEntM?parseNum(totEntM[1]):null; o.totalSaidas=totSaiM?parseNum(totSaiM[1]):null;
+  const idxTE=t.indexOf('Total de Entradas'); const idxTS=t.indexOf('Total de Sa');
+  const entCfops=(t.slice(0, idxTE>=0?idxTE:t.length).match(/\b[12]-\d{3}\b/g))||[];
+  const saiCfops=(t.slice(0, idxTS>=0?idxTS:t.length).match(/\b[567]-\d{3}\b/g))||[];
+  const allv=(t.match(/\d{1,3}(?:\.\d{3})*,\d{2}/g)||[]).map(parseNum);
+  o.compras=somaSecao(allv, entCfops, o.totalEntradas);
+  o.vendas=somaSecao(allv, saiCfops, o.totalSaidas);
+  return o;
+}
+function parseFolha(t, filename){
+  const o={tipo:'folha'}; let m;
+  m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/); if(m)o.cnpj=m[0];
+  // período: EXTRATO MENSAL MM/AAAA  OU  "Período de: DD/MM/AAAA a ..."
+  m=t.match(/EXTRATO MENSAL\s*(\d{2})\/(20\d{2})/i); if(m){ o.mes=+m[1]-1; o.ano=+m[2]; }
+  if(o.mes==null){ m=t.match(/Per[íi]odo de:\s*\d{2}\/(\d{2})\/(\d{4})/i); if(m){ o.mes=+m[1]-1; o.ano=+m[2]; } }
+  if(o.mes==null && filename){ const fm=filename.match(/(\d{2})(20\d{2})(?=\D*$)/); if(fm){ o.mes=+fm[1]-1; o.ano=+fm[2]; } }
+  const ehProLabore=/Pr[óo]-?\s?Labore/i.test(t);
+  const ehDominio=/EXTRATO MENSAL|Total Geral Proventos/i.test(t);
+  o.tipoNome = ehDominio ? 'Folha de Pagamento (Domínio)' : (ehProLabore ? 'Folha de Pró-Labore (Contimatic)' : 'Folha de Pagamento (Contimatic)');
+  if(ehDominio){
+    m=t.match(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\s+(\d+)\s*-\s*([A-ZÀ-Ú][A-ZÀ-Ú0-9 &.,'\/-]+?)\s*CNPJ:/i); if(m){ o.codigo=m[1]; o.razaoSocial=clean(m[2]); }
+    m=t.match(/Total Geral Proventos:\s*Total Geral Descontos:\s*([\d.]+,\d{2})/i); if(m)o.fopag=parseNum(m[1]);
+    m=t.match(/Valor do FGTS:\s*([\d.]+,\d{2})/i); if(m)o.fgts=parseNum(m[1]);
+    m=t.match(/Total INSS:\D*?\d+\s+([\d.]+,\d{2})/i); if(m)o.inssEmpregados=parseNum(m[1]);
+    m=t.match(/Valor Total do IRRF:\s*([\d.]+,\d{2}|\d+)/i); if(m)o.irrfEmpregados=parseNum(m[1]);
+    m=t.match(/N[úu]mero de empregados:\s*(\d+)/i); if(m)o.funcionarios=+m[1];
+    m=t.match(/N[úu]mero de contribuintes:\s*(\d+)/i); if(m)o.socios=+m[1];
+    return o;
+  }
+  if(ehProLabore){
+    m=t.match(/Folha de Pr[óo]-?Labore\s+([A-ZÀ-Ú0-9][A-ZÀ-Ú0-9 &.,'\/-]+?)\s*CNPJ/i); if(m)o.razaoSocial=clean(m[1]);
+    m=t.match(/Proventos:\s*([\d.]+,\d{2})/i); if(m)o.proLabore=parseNum(m[1]);
+    if(o.proLabore==null){ m=t.match(/Pro-?Labore\s+[\d.,]+\s+([\d.]+,\d{2})/i); if(m)o.proLabore=parseNum(m[1]); }
+    m=t.match(/INSS (?:Contribuinte Individual|Sobre Pr[óo]|Sócio)[^\d]*[\d.,]+\s+([\d.]+,\d{2})/i); if(m)o.inssProLabore=parseNum(m[1]);
+    m=t.match(/Total de S[óo]cios:\s*(\d+)/i); if(m)o.socios=+m[1];
+    o.irrfProLabore=0; o.fgts=0;
+    return o;
+  }
+  // Contimatic folha de pagamento (empregados) — usa o RESUMO da última página
+  m=t.match(/Folha de Pagamento\s+([A-ZÀ-Ú0-9][A-ZÀ-Ú0-9 &.,'\/-]+?)\s*CNPJ/i); if(m)o.razaoSocial=clean(m[1]);
+  m=t.match(/Total de Funcion[áa]rios:\s*(\d+)/i); if(m)o.funcionarios=+m[1];
+  m=t.match(/Total (?:Geral )?Proventos?:\s*([\d.]+,\d{2})/i); if(m)o.fopag=parseNum(m[1]);
+  m=t.match(/Total (?:Geral )?F\.?\s?G\.?\s?T\.?\s?S\.?:?\s*([\d.]+,\d{2})/i); if(m)o.fgts=parseNum(m[1]);
+  return o;
+}
+function applyDocCadastro(e,o){
+  if(o.razaoSocial && !e.razaoSocial)e.razaoSocial=o.razaoSocial;
+  if(o.cnpj && !e.cnpj)e.cnpj=o.cnpj;
+  if(o.codigo && !e.codigo)e.codigo=o.codigo;
+  if(o.dataAbertura && !e.dataAbertura)e.dataAbertura=o.dataAbertura;
+  if(o.tipo!=='comparativo' && o.tipo!=='folha')e.regimeFiscal='Simples Nacional';
+  if(!e.endereco && (o.municipio||o.uf))e.endereco=[o.municipio,o.uf].filter(Boolean).join(' / ');
+}
+function applyDocMes(e,o){
+  if(o.mes==null||o.ano==null)return null;
+  // Bloqueia importação de CNPJ de RAIZ diferente (só matriz/filiais do mesmo grupo são aceitas)
+  if(o.cnpj && normCnpj(e.cnpj) && cnpjRaiz(e.cnpj)!==cnpjRaiz(o.cnpj)) return {bloqueado:true,motivo:'cnpj',cnpj:o.cnpj};
+  const l=getLanc(e,o.ano,o.mes);
+  if(l.fechamento&&l.fechamento.fechado)return {bloqueado:true,motivo:'fechado'};
+  if(o.tipo==='folha'){
+    if(o.fopag!=null)l.fopag=o.fopag;
+    if(o.fgts!=null)l.fgts=o.fgts;
+    if(o.proLabore!=null)l.proLabore=o.proLabore;
+    if(o.inssProLabore!=null)l.inssProLabore=o.inssProLabore;
+    if(o.irrfProLabore!=null)l.irrfProLabore=o.irrfProLabore;
+    if(o.funcionarios!=null)l.funcionarios=o.funcionarios;
+    if(o.socios!=null)l.socios=o.socios;
+    return l;
+  }
+  if(o.tipo==='acumulador'){ aplicarGrupo(l,o,ACUM_FIELDS); recalcSaldoICMS(e,o.ano); return l; }
+  if(o.tipo==='efdpiscofins'){ aplicarGrupo(l,o,['creditoPIS','creditoCOFINS']); return l; }
+  if(o.receita!=null){ l.receitas=o.receita; if(!Number(l.valorDeclarado))l.valorDeclarado=o.receita; }
+  if(o.simples!=null)l.simples=o.simples;
+  if(o.rbt12!=null)l.rbt12=o.rbt12;
+  if(o.rbt12p!=null)l.rbt12Proporcional=o.rbt12p;
+  if(o.aliquotaPct!=null && !l.aliquotaSimplesInf)l.aliquotaSimplesInf=(o.aliquotaPct*100).toLocaleString('pt-BR',{maximumFractionDigits:4})+'%';
+  if(o.compras&&o.compras.valor!=null)l.compras=o.compras.valor;
+  if(o.vendas&&o.vendas.valor!=null)l.receitasNotasSaida=o.vendas.valor;
+  if(o.uf && !l.estadoCompra)l.estadoCompra=o.uf;
+  return l;
+}
+function docResumo(o){
+  const per=(o.mes!=null)?(MESES[o.mes]+'/'+o.ano):'—';
+  const row=(k,v)=>v?`<tr><td style="text-align:left">${k}</td><td style="text-align:right;font-weight:700">${v}</td></tr>`:'';
+  let extra='';
+  if(o.tipo==='acumulador'){
+    extra=row('Receita (vendas − devol.)', o.receita!=null?fmtBRL(o.receita):'')
+      +row('Compras (− devol. compra)', o.compras!=null?fmtBRL(o.compras):'')
+      +row('Vendas Receita', o.vendasReceita!=null?fmtBRL(o.vendasReceita):'')
+      +row('Outras Despesas 2 (transporte)', o.outrasDespesas2!=null?fmtBRL(o.outrasDespesas2):'')
+      +row('Outras Despesas 3 (serv. tomados)', o.outrasDespesas3!=null?fmtBRL(o.outrasDespesas3):'')
+      +row('ICMS Débito', o.icmsDebito!=null?fmtBRL(o.icmsDebito):'')
+      +row('ICMS Débito Remessas', o.icmsDebitoRemessas!=null?fmtBRL(o.icmsDebitoRemessas):'')
+      +row('Crédito de ICMS do mês', o.creditoICMSmes!=null?fmtBRL(o.creditoICMSmes):'')
+      +row('Crédito ICMS Rem./Devol.', o.creditoIcmsRemDevol!=null?fmtBRL(o.creditoIcmsRemDevol):'')
+      +row('Devolução (de vendas)', o.devolucao!=null?fmtBRL(o.devolucao):'');
+  } else if(o.tipo==='efdpiscofins'){
+    extra=row('Crédito de PIS (p/ período seguinte)', o.creditoPIS!=null?fmtBRL(o.creditoPIS):'')
+      +row('Crédito de COFINS (p/ período seguinte)', o.creditoCOFINS!=null?fmtBRL(o.creditoCOFINS):'')
+      +row('CBS (PIS+COFINS)', (o.creditoPIS!=null&&o.creditoCOFINS!=null)?fmtBRL((o.creditoPIS||0)+(o.creditoCOFINS||0)):'');
+  } else if(o.tipo==='folha'){
+    extra=row('Funcionários', o.funcionarios!=null?String(o.funcionarios):'')
+      +row('Folha de pagamento (FOPAG)', o.fopag!=null?fmtBRL(o.fopag):'')
+      +row('FGTS', o.fgts!=null?fmtBRL(o.fgts):'')
+      +row('Pró-labore', o.proLabore!=null?fmtBRL(o.proLabore):'')
+      +row('INSS pró-labore', o.inssProLabore!=null?fmtBRL(o.inssProLabore):'')
+      +row('IRRF pró-labore', o.irrfProLabore!=null?fmtBRL(o.irrfProLabore):'')
+      +row('Sócios', o.socios!=null?String(o.socios):'')
+      +(o.inssEmpregados!=null?row('INSS empregados (dentro da folha)', fmtBRL(o.inssEmpregados)):'')
+      +(o.irrfEmpregados!=null?row('IRRF empregados (dentro da folha)', fmtBRL(o.irrfEmpregados)):'');
+  } else if(o.tipo==='comparativo'){
+    extra=row('Total de entradas', o.totalEntradas!=null?fmtBRL(o.totalEntradas):'')
+      +row('→ Compras (s/ devol./remessa)', o.compras&&o.compras.valor!=null?fmtBRL(o.compras.valor):'não identificado')
+      +row('Total de saídas', o.totalSaidas!=null?fmtBRL(o.totalSaidas):'')
+      +row('→ Notas de saída (s/ remessa)', o.vendas&&o.vendas.valor!=null?fmtBRL(o.vendas.valor):'não identificado');
+  } else {
+    extra=row('Receita do mês', o.receita!=null?fmtBRL(o.receita):'')
+      +row('Simples / DAS', o.simples!=null?fmtBRL(o.simples):'')
+      +row('Alíquota', o.aliquotaPct!=null?fmtPct(o.aliquotaPct):((o.receita>0&&o.simples!=null)?fmtPct(o.simples/o.receita):''))
+      +row('RBT 12', o.rbt12!=null?fmtBRL(o.rbt12):'')
+      +(o.vencimento?row('Vencimento do DAS',esc(o.vencimento)):'');
+  }
+  let brk='';
+  if(o.tipo==='comparativo' && o.compras && o.compras.itens.length){
+    brk='<div class="sechead" style="margin-top:14px">Detalhe das entradas por CFOP</div><div class="scroll" style="max-height:220px"><table class="tbl" style="font-size:11.5px"><thead><tr><th style="text-align:left">CFOP</th><th>Valor</th><th>Situação</th></tr></thead><tbody>'
+      +o.compras.itens.map(x=>`<tr><td style="text-align:left">${x.cfop}</td><td>${x.valor!=null?fmtNum(x.valor):'—'}</td><td style="text-align:center">${x.excluir?'<span class="badge prej">excluído</span>':'<span class="badge lucro">compra</span>'}</td></tr>`).join('')+'</tbody></table></div>';
+  }
+  return `<table class="tbl" style="font-size:12px">${row('Documento',o.tipoNome)}${row('Empresa',esc(o.razaoSocial||'—'))}${row('CNPJ',esc(o.cnpj||'—'))}${row('Período',per)}${extra}</table>${brk}`;
+}
+
+/* ============================ MODAL / BACKUP ============================ */
+function confirmModal(title,msg,onOk){ $('#mTitle').textContent=title; $('#mMsg').textContent=msg; $('#mMsg').style.whiteSpace=''; $('#modal').classList.add('show'); const b=$('#mOk'); const nb=b.cloneNode(true); b.parentNode.replaceChild(nb,b); nb.onclick=()=>{closeModal();onOk();}; }
+function closeModal(){ $('#modal').classList.remove('show'); }
+function exportBackup(){ const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='diagnostico-simples-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); toast('Backup exportado ✓','ok'); }
+function importBackup(ev){ const f=ev.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{ const d=JSON.parse(rd.result); if(!d.empresas)throw 0; confirmModal('Restaurar backup',`Substituir os dados atuais por ${d.empresas.length} empresa(s) do arquivo?`,()=>{ db=d; migrarDB(); save(); state.empId=null; state.nav='cad-empresas'; const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); renderSideNav(); renderTop(); render(); toast('Backup restaurado ✓','ok'); }); }catch(e){ toast('Arquivo inválido.','err'); } ev.target.value=''; }; rd.readAsText(f); }
+function exportCSV(){ const e=getEmp(); const lines=[['Conta',...MESES_ABR,'TOTAL'].join(';')]; const rows=[['RECEITA','receitas'],...CUSTOS.map(([k,l])=>[l,k])]; rows.forEach(([lab,k])=>{ let tot=0; const cols=[...Array(12)].map((_,m)=>{const v=Number(getLancRO(e,state.ano,m)[k])||0;tot+=v;return fmtNum(v);}); lines.push([lab,...cols,fmtNum(tot)].join(';')); }); const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`historico-${(e.razaoSocial||'empresa').replace(/\W+/g,'_')}-${state.ano}.csv`; a.click(); toast('CSV exportado ✓','ok'); }
+
+/* ============================ IMPORTAR PDF (dados mensais) ============================ */
+let pdfCandidates=[]; let lastRaw='';
+const PDF_TARGETS=[['','— ignorar —'],['receitas','Receita do mês'],...CUSTOS,...COMPOSICAO,['aliquotaSimplesInf','Alíquota informada (%)'],['estadoCompra','Estado de compra']];
+function viewPDF(){
+  return `<div class="hint">Arraste um PDF (apuração do Simples/DAS, faturamento ou compras). A aplicação extrai o texto, detecta valores em R$ e sugere onde encaixar. Tudo roda no navegador — nada é enviado à internet.</div>
+  <div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value">${[...Array(8)].map((_,i)=>{const a=new Date().getFullYear()+1-i;return `<option ${a===state.ano?'selected':''}>${a}</option>`;}).join('')}</select></div><div class="field"><label>Mês destino</label><select onchange="state.mes=+this.value">${MESES.map((m,i)=>`<option value="${i}" ${i===state.mes?'selected':''}>${m}</option>`).join('')}</select></div></div>
+  <div class="grid g2"><div>
+    <div class="drop" id="drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Vários arquivos = importação em lote (cada um vai para o seu mês).</div></div>
+    <input type="file" id="pdfFile" accept="application/pdf" multiple style="display:none"><div id="pdfStatus" style="margin-top:12px;font-size:12px;color:#64748b"></div>
+  </div>
+  <div class="card" style="margin:0"><div class="head"><h3>Valores detectados</h3><span class="pill" id="candCount"></span></div><div class="body" style="padding:12px"><div id="candBox"><div style="color:#64748b;font-size:12px;padding:10px">Nenhum PDF processado ainda.</div></div><div id="candActions" style="margin-top:12px;display:none;gap:8px"><button class="btn success sm" onclick="applyCandidates()">✓ Aplicar ao mês</button><button class="btn out sm" onclick="toggleRaw()">Ver texto extraído</button></div></div></div></div>
+  <div class="card" id="rawCard" style="display:none;margin-top:16px"><div class="head"><h3>Texto extraído do PDF</h3></div><div class="body"><div class="rawtext" id="rawText"></div></div></div>`;
+}
+function initDrop(){ const drop=$('#drop'),file=$('#pdfFile'); if(!drop)return; drop.onclick=()=>file.click(); file.onchange=e=>{ if(e.target.files.length)handlePDFs(e.target.files); e.target.value=''; };
+  ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
+  ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
+  drop.addEventListener('drop',e=>{ const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'); if(fs.length)handlePDFs(fs); else toast('Solte um ou mais PDFs.','err'); }); }
+function handlePDFs(files){ files=[...files]; if(files.length===1)return handlePDF(files[0]); return handlePDFLote(files); }
+async function handlePDFLote(files){
+  const st=$('#pdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou.</span>'; return; }
+  const e=getEmp(); st.innerHTML='Lendo <b>'+files.length+'</b> PDFs...'; const res=[];
+  for(const f of files){
+    try{ const text=await pdfText(f); let o=null;
+      if(/RESUMO POR ACUMULADOR/i.test(text)){ const pages=await pdfPositions(f); o=parseAcumulador(pages); }
+      else if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(text)){ const pages=await pdfPositions(f); const rec=pages.map(p=>reconstructRows(p).join(' ')).join(' '); o=parseEFDPisCofins(rec); }
+      else o=parseDoc(text, f.name);
+      if(o && o.mes!=null){
+        const r2=applyDocMes(e,o);
+        if(r2&&r2.bloqueado){ res.push(esc(f.name)+' — '+(r2.motivo==='cnpj'?'<span style="color:#dc2626">⛔ CNPJ de raiz diferente, bloqueado</span>':'<span style="color:#dc2626">🔒 mês fechado</span>')); continue; }
+        const grup=(o.tipo==='acumulador'||o.tipo==='efdpiscofins'); const fil=grup&&o.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)&&normCnpj(e.cnpj)!==normCnpj(o.cnpj);
+        res.push(esc(f.name)+' — <span style="color:#0f766e">✓ '+esc(o.tipoNome)+' → '+MESES[o.mes]+'/'+o.ano+'</span>'+(fil?' <span style="color:#2563eb">(filial '+cnpjFilial(o.cnpj)+', somado)</span>':''));
+      } else if(o){ res.push(esc(f.name)+' — reconhecido, mas sem período'); }
+      else res.push(esc(f.name)+' — <span style="color:#dc2626">não reconhecido</span> (importe individualmente)');
+    }catch(err){ res.push(esc(f.name)+' — <span style="color:#dc2626">erro ao ler</span>'); }
+  }
+  save(); $('#candBox').innerHTML='<div style="color:#0f766e;font-weight:600">Importação em lote concluída</div>'; $('#candActions').style.display='none';
+  st.innerHTML='<b>'+files.length+' arquivo(s):</b><br>'+res.join('<br>')+'<div style="margin-top:8px"><button class="btn success sm" onclick="setView(\'painel\')">Ver painel</button> <button class="btn out sm" onclick="setView(\'anual\')">Ver painel anual</button></div>';
+  toast('Lote importado ✓','ok');
+}
+async function handlePDF(f){ const st=$('#pdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet?). Use a aba Lançamento.</span>'; return; }
+  st.textContent='Lendo "'+f.name+'"...';
+  try{ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let text=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); text+=c.items.map(i=>i.str).join(' ')+'\n'; } lastRaw=text; st.innerHTML='✓ Lido: <b>'+esc(f.name)+'</b> — '+pdf.numPages+' página(s).';
+    if(/RESUMO POR ACUMULADOR/i.test(text)){ st.innerHTML='Lendo tabela de acumuladores (posicional)...'; const pages=await pdfPositions(f); const ac=parseAcumulador(pages); showDocPanel(ac); return; }
+    if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(text)){ st.innerHTML='Lendo demonstrativo PIS/COFINS...'; const pages=await pdfPositions(f); const rec=pages.map(p=>reconstructRows(p).join(' ')).join(' '); showDocPanel(parseEFDPisCofins(rec)); return; }
+    const pg=parseDoc(text, f.name);
+    if(pg){ showDocPanel(pg); return; }
+    extractCandidates(text); }
+  catch(e){ console.error(e); st.innerHTML='<span style="color:#dc2626">Não consegui ler este PDF (imagem/digitalizado). Use a aba Lançamento.</span>'; } }
+let pgPending=null;
+function showDocPanel(pg){
+  pgPending=pg; if(pg.mes!=null){ state.ano=pg.ano; state.mes=pg.mes; }
+  const e=getEmp();
+  const raizE=cnpjRaiz(e.cnpj), raizP=cnpjRaiz(pg.cnpj), temCnpj=!!(pg.cnpj&&raizE);
+  const raizDif=temCnpj&&raizE!==raizP;
+  const filial=temCnpj&&raizE===raizP&&normCnpj(e.cnpj)!==normCnpj(pg.cnpj);
+  const grupavel=pg.tipo==='acumulador'||pg.tipo==='efdpiscofins';
+  $('#candCount').textContent=pg.tipoNome;
+  let aviso='';
+  if(raizDif) aviso=`<div class="hint" style="border-left-color:#dc2626;color:#991b1b;background:#fef2f2">⛔ <b>CNPJ de raiz diferente — importação bloqueada.</b> O documento é do CNPJ <b>${esc(pg.cnpj)}</b> (raiz ${raizP}), mas a empresa cadastrada é <b>${esc(e.cnpj||'sem CNPJ')}</b> (raiz ${raizE}). Só é permitido importar CNPJs da mesma raiz (matriz e filiais).</div>`;
+  else if(filial&&grupavel) aviso=`<div class="hint" style="border-left-color:#2563eb;color:#1e3a8a;background:#eff6ff">🏢 <b>Filial ${cnpjFilial(pg.cnpj)} do grupo</b> (mesma raiz ${raizP}). Os valores serão <b>somados</b> aos das demais empresas do grupo já importadas neste mês. Reimportar a mesma filial substitui só a parte dela.</div>`;
+  else if(filial) aviso=`<div class="hint" style="border-left-color:#d97706;color:#92400e;background:#fffbeb">⚠ Filial ${cnpjFilial(pg.cnpj)} (mesma raiz). Este tipo de documento <b>substitui</b> o valor do mês (não soma).</div>`;
+  $('#candBox').innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido</div>`+aviso+docResumo(pg);
+  const act=$('#candActions'); act.style.display='flex'; const b=act.querySelector('button');
+  if(raizDif){ b.textContent='⛔ Bloqueado — CNPJ de raiz diferente'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
+  else{ b.disabled=false; b.classList.remove('btn-off'); b.textContent=(filial&&grupavel?'➕ Somar ao grupo — ':'✓ Aplicar a ')+(pg.mes!=null?MESES[pg.mes]+'/'+pg.ano:'este mês'); b.setAttribute('onclick','applyDoc()'); }
+}
+function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.mes==null){ toast('Não identifiquei o período no documento.','err'); return; }
+  const res=applyDocMes(e,pgPending);
+  if(res&&res.bloqueado){
+    if(res.motivo==='cnpj') toast('⛔ CNPJ de raiz diferente ('+esc(res.cnpj)+') da empresa ('+esc(e.cnpj||'sem CNPJ')+'). Importação bloqueada.','err');
+    else toast('🔒 '+MESES[pgPending.mes]+'/'+pgPending.ano+' está FECHADO — reabra para atualizar.','err');
+    return;
+  }
+  const somou=(pgPending.tipo==='acumulador'||pgPending.tipo==='efdpiscofins')&&pgPending.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(pgPending.cnpj)&&normCnpj(e.cnpj)!==normCnpj(pgPending.cnpj);
+  save(); toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+' somada a ':'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); }
+function extractCandidates(text){ const norm=text.replace(/\s+/g,' '); const re=/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g; const seen=new Map(); let m; while((m=re.exec(norm))){ const raw=m[1],val=parseNum(raw); if(val<=0)continue; const ctx=norm.slice(Math.max(0,m.index-45),m.index).replace(/R\$/g,'').trim(); if(!seen.has(raw))seen.set(raw,{val,raw,ctx,guess:guessTarget(ctx)}); } pdfCandidates=[...seen.values()].sort((a,b)=>b.val-a.val).slice(0,40); renderCandidates(); }
+function guessTarget(ctx){ const c=ctx.toLowerCase();
+  if(/al[ií]quota/.test(c))return 'aliquotaSimplesInf'; if(/rbt\s*12|receita bruta.*12|acumulad/.test(c))return 'rbt12';
+  if(/das|valor.*simples|valor a recolher|total.*documento/.test(c))return 'simples'; if(/pix/.test(c))return 'receitaPix';
+  if(/cart[ãa]o/.test(c))return 'receitasCartao'; if(/nota.*sa[íi]da|sa[íi]da/.test(c))return 'receitasNotasSaida';
+  if(/compra|entrada/.test(c))return 'compras'; if(/receita bruta.*per[íi]odo|receita do per[íi]odo|faturamento|receita bruta/.test(c))return 'receitas';
+  if(/declarad/.test(c))return 'valorDeclarado'; if(/fgts/.test(c))return 'fgts'; if(/aluguel/.test(c))return 'aluguel'; return ''; }
+function renderCandidates(){ const box=$('#candBox'); $('#candCount').textContent=pdfCandidates.length+' valor(es)'; if(!pdfCandidates.length){ box.innerHTML='<div style="color:#64748b;font-size:12px;padding:10px">Nenhum valor monetário reconhecido.</div>'; $('#candActions').style.display='none'; return; }
+  box.innerHTML='<div class="candlist">'+pdfCandidates.map((c,i)=>`<div class="cand"><span class="cv">${c.raw}</span><span class="ck" title="${esc(c.ctx)}">${esc(c.ctx||'—')}</span><select data-ci="${i}">${PDF_TARGETS.map(([k,lab])=>`<option value="${k}" ${k===c.guess?'selected':''}>${lab}</option>`).join('')}</select></div>`).join('')+'</div>';
+  const act=$('#candActions'); act.style.display='flex'; const b=act.querySelector('button'); b.textContent='✓ Aplicar ao mês '+MESES[state.mes]+'/'+state.ano; b.setAttribute('onclick','applyCandidates()'); }
+function applyCandidates(){ const e=getEmp(),l=getLanc(e,state.ano,state.mes); let n=0; document.querySelectorAll('#candBox select[data-ci]').forEach(sel=>{ const k=sel.value; if(!k)return; const c=pdfCandidates[+sel.dataset.ci]; if(k==='aliquotaSimplesInf')l[k]=c.raw; else l[k]=c.val; n++; }); if(!n){ toast('Nenhum campo mapeado.','err'); return; } save(); toast(n+' valor(es) aplicado(s) a '+MESES[state.mes]+'/'+state.ano+' ✓','ok'); setView('lancamento'); }
+function toggleRaw(){ const c=$('#rawCard'); const show=c.style.display==='none'; c.style.display=show?'block':'none'; if(show)$('#rawText').textContent=lastRaw; }
+
+/* ============================ INIT ============================ */
+load(); renderSideNav(); stamp(); { const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); } renderTop(); render();
+window.addEventListener('beforeunload',()=>{ if(dirty){ collectLancInto(); save(); } });

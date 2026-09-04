@@ -1,0 +1,7 @@
+dist/
+vendor/
+referencia/
+node_modules/
+# NÃO formatar nesta fase: reformatar app.js destruiria o diff das fases 02+.
+src/app.js
+src/index.html

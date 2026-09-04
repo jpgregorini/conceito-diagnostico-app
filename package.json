@@ -1,0 +1,26 @@
+{
+  "name": "diagnostico-conceito",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Diagnóstico contábil e fiscal — Conceito Assessoria e Negócios",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:min": "node scripts/build.mjs --minify",
+    "check:parity": "node scripts/check-parity.mjs",
+    "verify": "npm run build && npm run check:parity",
+    "dev": "npm run build && node scripts/serve.mjs",
+    "lint": "eslint src/",
+    "lint:baseline": "node scripts/lint-baseline.mjs",
+    "format:check": "prettier --check \"scripts/**/*.mjs\" \"*.json\""
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "eslint": "^9.15.0",
+    "globals": "^15.12.0",
+    "prettier": "^3.3.3"
+  }
+}
