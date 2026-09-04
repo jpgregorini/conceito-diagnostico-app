@@ -2,7 +2,6 @@
 if(window.pdfjsLib){ try{ var _wc=document.getElementById('pdfWorkerCode').textContent; var _wb=new Blob([_wc],{type:'application/javascript'}); pdfjsLib.GlobalWorkerOptions.workerSrc=URL.createObjectURL(_wb); }catch(e){ pdfjsLib.GlobalWorkerOptions.workerSrc=''; } }
 const MESES=['JANEIRO','FEVEREIRO','MARÇO','ABRIL','MAIO','JUNHO','JULHO','AGOSTO','SETEMBRO','OUTUBRO','NOVEMBRO','DEZEMBRO'];
 const MESES_ABR=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
-const DB_KEY='diagnosticoSimplesDB_v1';
 const CUSTOS=[['compras','COMPRAS'],['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssProLabore','INSS PRÓ-LABORE'],['irrfProLabore','IRRF PRÓ-LABORE'],['simples','SIMPLES'],['aluguel','ALUGUEL'],['outrasDespesas','OUTRAS DESPESAS'],['distribuicaoLucros','DISTRIBUIÇÃO DE LUCROS']];
 const COMPOSICAO=[['valorDeclarado','VALOR DECLARADO'],['receitasCartao','RECEITAS DE CARTÃO'],['receitasNotasSaida','RECEITAS DE NOTAS SAÍDA'],['receitaPix','RECEITA COM PIX'],['comprasForaEstado','COMPRAS FORA DO ESTADO'],['difalPago','DIFAL PAGO'],['rbt12','RBT 12'],['rbt12Proporcional','RBT 12 PROPORCIONAL'],['plataformaVenda','PLATAFORMA DE VENDA']];
 const CC=['#4472C4','#ED7D31','#A5A5A5','#FFC000','#5B9BD5','#70AD47','#264478','#9E480E'];
@@ -17,11 +16,30 @@ function compLabel(c){ return compIsTri(c) ? TRI_LABEL[c] : MESES[compMonths(c)[
 function compFechado(e,ano,c){ return compMonths(c).every(m=>{ const l=getLancRO(e,ano,m); return l.fechamento && l.fechamento.fechado; }); }
 
 /* ============================ PERSIST ============================ */
-function load(){ try{const r=localStorage.getItem(DB_KEY); if(r)db=JSON.parse(r);}catch(e){console.error(e);} if(!db.empresas)db.empresas=[]; if(!db.config)db.config={}; migrarDB(); }
+/* --------- 5.10: a fonte da verdade passou a ser o servidor ---------
+ * `load()` lia `localStorage` e `save()` reescrevia a base inteira a cada
+ * gravação. Agora `db` é um CACHE EM MEMÓRIA hidratado da Supabase no
+ * login, e cada gravação é uma chamada explícita ao repo, de UMA linha.
+ *
+ * O `localStorage` não guarda mais dado de negócio. O que sobrou dele no
+ * app é conveniência de interface (o ponto de retorno do backup, na fase
+ * 02) — e isso mora em src/security/backup.js, não aqui. */
+async function hidratarBase(){
+  const base = await carregarBase();
+  db = { empresas: base.empresas, config: { impostos: base.config.impostos } };
+  migrarDB();
+  return db;
+}
 function migrarDB(){ (db.empresas||[]).forEach(e=>{ if(e.codigo===undefined)e.codigo=''; if(e.responsavel===undefined)e.responsavel=''; if(e.ativo===undefined)e.ativo=true; if(!e.lancamentos)e.lancamentos={}; }); if(!db.config)db.config={};
-  if(!db.config.impostos)db.config.impostos=[{nome:'PIS',aliquota:0.0165},{nome:'COFINS',aliquota:0.076},{nome:'IRPJ',aliquota:0.15},{nome:'CSLL',aliquota:0.09},{nome:'IPI',aliquota:0},{nome:'ICMS',aliquota:0.18}];
+  // 5.7 (A1): a tabela de alíquotas NÃO tem mais semente local. Ela é entrada
+  // de cálculo e vem de `config_tributos`; um default no navegador faria a
+  // mesma empresa gerar DRE diferente em máquinas diferentes — que é
+  // exatamente o achado. Sem alíquota carregada, a lista fica vazia e o
+  // cálculo por carga tributária mostra zero em vez de mentir.
+  if(!db.config.impostos)db.config.impostos=[];
   // Migração ICMS: dados antigos gravavam creditoICMS (total das entradas). Passa a ser creditoICMSmes (operacional = total − rem/devol) e recalcula a apuração.
-  (db.empresas||[]).forEach(e=>{ const dem=e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional'&&e.regimeFiscal!=='MEI'; Object.values(e.lancamentos||{}).forEach(l=>{ if(l.creditoICMSmes==null && l.creditoICMS!=null){ l.creditoICMSmes=Math.max(0,(Number(l.creditoICMS)||0)-(Number(l.creditoIcmsRemDevol)||0)); delete l.creditoICMS; } }); if(dem){ const anos=new Set(); Object.keys(e.lancamentos||{}).forEach(k=>anos.add(+k.slice(0,4))); anos.forEach(a=>recalcSaldoICMS(e,a)); } }); }
+  (db.empresas||[]).forEach(e=>{ const dem=e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional'&&e.regimeFiscal!=='MEI'; Object.values(e.lancamentos||{}).forEach(l=>{ if(l.creditoICMSmes==null && l.creditoICMS!=null){ l.creditoICMSmes=Math.max(0,(Number(l.creditoICMS)||0)-(Number(l.creditoIcmsRemDevol)||0)); delete l.creditoICMS; } }); if(dem){ anosDeLancamento(e).forEach(a=>recalcSaldoICMS(e,a)); } }); }
+function anosDeLancamento(e){ const s=new Set(); Object.keys(e.lancamentos||{}).forEach(k=>{ const c=compDeChave(k); if(c)s.add(c.ano); }); return [...s].sort((a,b)=>a-b); }
 // Cálculo de impostos por CARGA TRIBUTÁRIA (aba "Calculo débitos"): valor = base × alíquota, base = (receita×%carga) / Σalíquotas
 function impostosCalc(receita, cargaPct, impostos){
   impostos=impostos||(db.config&&db.config.impostos)||[];
@@ -31,40 +49,108 @@ function impostosCalc(receita, cargaPct, impostos){
   const linhas=impostos.map(imp=>({nome:imp.nome, aliquota:Number(imp.aliquota)||0, valor: base*(Number(imp.aliquota)||0)}));
   return {totalCarga, base, somaAliq, linhas, total: linhas.reduce((a,b)=>a+b.valor,0)};
 }
-/* --------- 2.4 (A7): save() não pode falhar em silêncio ---------
- * Antes: localStorage.setItem sem try/catch. Ao bater no limite (~5MB) o
- * QuotaExceededError abortava a operação no meio do fluxo e o usuário
- * continuava lendo "Salvo local" — acreditando ter salvo o que se perdeu.
- * Agora o carimbo de salvo só muda DEPOIS de a gravação ter sucesso. */
-function gravar(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
-function save(){
+/* --------- 2.4 (A7) + 5.10: gravação não pode falhar em silêncio ---------
+ * O princípio da fase 02 continua valendo, agora contra o servidor: o
+ * carimbo de "salvo" só muda DEPOIS de a gravação ter sucesso, e toda falha
+ * vira um aviso que nomeia o problema. Foi o `catch{console.error}` da
+ * variante que deixou o C3 — todo upsert falhando — passar despercebido
+ * enquanto o usuário lia "Salvo local".
+ *
+ * `gravarComAviso` é o único caminho de escrita do app. Ele distingue três
+ * desfechos: sucesso, CONFLITO (outra pessoa gravou antes — A6) e erro. */
+async function gravarComAviso(tarefa, oQue){
   try{
-    gravar();
+    const r = await tarefa();
+    stamp();
+    return r === undefined ? true : r;
   }catch(err){
-    const cheio = err && (err.name==='QuotaExceededError' || err.name==='NS_ERROR_DOM_QUOTA_REACHED' || err.code===22);
-    console.error('falha ao gravar no localStorage', err);
-    stamp(cheio ? 'NÃO SALVO — armazenamento cheio' : 'NÃO SALVO — erro ao gravar');
-    confirmModal(
-      cheio ? 'Armazenamento cheio' : 'Erro ao salvar',
-      cheio
-        ? 'Não foi possível salvar: o navegador atingiu o limite de armazenamento deste app.\n\nExporte um backup agora (botão Backup) e apague os anos antigos para liberar espaço.\n\nAté lá, as alterações desta tela NÃO estão gravadas.'
-        : 'Não foi possível gravar os dados neste navegador.\n\n'+((err&&err.message)||String(err))+'\n\nExporte um backup antes de fechar a aba.',
+    if(err && err.name==='ErroConflito') { avisarConflito(err); return false; }
+    console.error('falha ao gravar no servidor', err);
+    stamp('NÃO SALVO — '+(oQue||'erro ao gravar'));
+    confirmModal('Não foi possível salvar',
+      ((err&&err.message)||String(err))+'\n\nAs alterações desta tela NÃO foram gravadas no servidor. Corrija o problema e clique em Salvar de novo.',
       ()=>{});
     $('#mMsg').style.whiteSpace='pre-wrap';
     toast('Falha ao salvar — veja o aviso','err');
     return false;
   }
-  stamp();
-  return true;
+}
+/* --------- 5.6 (A6): edição concorrente avisa, não perde ---------
+ * O modelo antigo era last-write-wins silencioso. Com 10-15 pessoas e
+ * edição simultânea rara, avisar é suficiente E é honesto — merge
+ * automático de lançamento contábil seria pior do que o problema. */
+function avisarConflito(err){
+  stamp('NÃO SALVO — alterado por outro usuário');
+  confirmModal('Alterado por outro usuário',
+    ((err&&err.message)||'Outro usuário alterou este registro enquanto você editava.')+
+    '\n\nRecarregar os dados do servidor?\n\nO que você digitou nesta tela e ainda não foi gravado será perdido — anote antes de confirmar.',
+    ()=>{ recarregarDoServidor(); });
+  $('#mMsg').style.whiteSpace='pre-wrap';
+  toast('Conflito de edição — veja o aviso','err');
+}
+async function recarregarDoServidor(){
+  try{
+    await hidratarBase();
+    dirty=false; rascunhoLanc=null;
+    renderSideNav(); renderTop(); render(); stamp();
+    toast('Dados recarregados do servidor ✓','ok');
+  }catch(err){
+    console.error('recarregar base', err);
+    confirmModal('Não foi possível recarregar', (err&&err.message)||String(err), ()=>{});
+    $('#mMsg').style.whiteSpace='pre-wrap';
+  }
 }
 function stamp(aviso){
   const el=document.getElementById('stamp');
-  if(el){ el.textContent = aviso || ('Salvo local · '+db.empresas.length+' empresa(s)'); el.style.color = aviso ? '#dc2626' : ''; }
-  // 2.2: o botão de desfazer existe só enquanto houver ponto de retorno.
-  const bd=document.getElementById('btnDesfazerBackup');
-  if(bd) bd.style.display = temSnapshot() ? '' : 'none';
+  if(el){ el.textContent = aviso || ('Sincronizado · '+db.empresas.length+' empresa(s)'); el.style.color = aviso ? '#dc2626' : ''; }
+  // 5.10: o botão "Desfazer restauração" da fase 02 saiu junto com a
+  // restauração pela tela — ele desfazia no `localStorage`, que não é mais
+  // a fonte da verdade. Desfazer no servidor é operação da fase 07.
 }
-function uid(){ return 'e'+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3); }
+/* --------- 5.4 (C3): identificador válido ---------
+ * `'e'+base36` NUNCA foi aceito por uma coluna `uuid`: todo upsert da
+ * variante falhava e o erro morria num catch. Agora o id nasce no formato
+ * que o banco exige. Ids legados são convertidos na MIGRAÇÃO (fase 07),
+ * nunca em runtime — converter em runtime quebraria a referência dos
+ * lançamentos que já apontam para o id antigo. */
+function uid(){ return novoId(); }
+
+/* --------- 5.3: gravação por ENTIDADE, não varredura da base ---------
+ * O `save()` antigo serializava e reescrevia tudo. Com 200 empresas × 12
+ * meses isso eram ~2400 round-trips por gravação na variante com Supabase.
+ * Aqui salvar um lançamento é UM request, salvar um cadastro é UM request.
+ *
+ * As três funções abaixo são a única ponte entre as telas e o repo. Todas
+ * devolvem `true`/`false` — quem chama só continua o fluxo se gravou. */
+async function persistirEmpresa(e){
+  return gravarComAviso(async ()=>{
+    const salva = await salvarEmpresa(e);
+    /* O carimbo NOVO precisa voltar para o objeto em memória. Sem isto a
+       segunda gravação seguida acusaria conflito da tela consigo mesma. */
+    e._versao = salva._versao;
+    return true;
+  }, 'cadastro da empresa');
+}
+async function persistirLancamento(e, ano, mes){
+  return gravarComAviso(async ()=>{
+    await gravarUmaCompetencia(e, ano, mes);
+    return true;
+  }, 'lançamento de '+MESES[mes]+'/'+ano);
+}
+/* Vários meses de uma vez (importação em lote de PDF). Sequencial de
+   propósito: em paralelo, um conflito no meio deixaria metade gravada sem
+   ninguém saber qual metade. */
+async function persistirCompetencias(e, comps){
+  return gravarComAviso(async ()=>{
+    for(const [ano,mes] of comps) await gravarUmaCompetencia(e, ano, mes);
+    return true;
+  }, 'lançamentos importados');
+}
+async function gravarUmaCompetencia(e, ano, mes){
+  const l = (e.lancamentos||{})[keyMes(ano,mes)];
+  const salvo = await salvarLancamento(e, ano, mes, l);
+  if(salvo && l){ l._id = salvo._id; l._versao = salvo._versao; }
+}
 
 /* ============================ HELPERS ============================ */
 const $=s=>document.querySelector(s);
@@ -87,7 +173,7 @@ function empresaAtualValida(){
   state.empId=null; state.view='painel';
   return false;
 }
-function keyMes(a,m){ return a+'-'+String(m+1).padStart(2,'0'); }
+function keyMes(a,m){ return compChave(a,m); }   // 5.2: a conversão de mês vive só no mapper
 function emptyLanc(){ const o={obs:'',estadoCompra:'',aliquotaSimplesInf:'',quantFuncionarios:0,funcionarios:0,socios:0,bancos:[]}; CUSTOS.forEach(([k])=>o[k]=0); COMPOSICAO.forEach(([k])=>o[k]=0); o.receitas=0; return o; }
 function getLanc(emp,a,m){ if(!emp.lancamentos)emp.lancamentos={}; const k=keyMes(a,m); if(!emp.lancamentos[k])emp.lancamentos[k]=emptyLanc(); return emp.lancamentos[k]; }
 function getLancRO(e,a,m){ return (e.lancamentos||{})[keyMes(a,m)]||emptyLanc(); }
@@ -262,13 +348,13 @@ function navGrupos(){
   return grupos;
 }
 function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=navGrupos().map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
-function goNav(n){ state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }
+function goNav(n){ comAvisoDeSaida(()=>{ state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }); }
 async function pdfText(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let t=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); t+=c.items.map(i=>i.str).join(' ')+'\n'; } return t; }
 function regimeDaNav(){ return state.nav==='diag-demais'?'demais':'simples'; }
-function abrirDiag(id){ state.empId=id; state.view='painel'; renderTop(); render(); }
-function abrirCadastro(id){ state.empId=id; renderTop(); render(); }
-function voltarLista(){ state.empId=null; renderTop(); render(); }
-function setView(v){ state.view=v; renderTop(); render(); }
+function abrirDiag(id){ comAvisoDeSaida(()=>{ state.empId=id; state.view='painel'; descartarRascunho(); renderTop(); render(); }); }
+function abrirCadastro(id){ comAvisoDeSaida(()=>{ state.empId=id; descartarRascunho(); renderTop(); render(); }); }
+function voltarLista(){ comAvisoDeSaida(()=>{ state.empId=null; descartarRascunho(); renderTop(); render(); }); }
+function setView(v){ comAvisoDeSaida(()=>{ state.view=v; renderTop(); render(); }); }
 function setTop(e){ renderTop(); }
 function renderTop(){
   const tabs=$('#tabs'), e=getEmp();
@@ -385,28 +471,17 @@ function viewDiagHome(){
 const DR_CUSTOS=[['compras','COMPRAS'],['iss','ISS'],['icms','ICMS'],['ipi','IPI'],['cofins','COFINS'],['pis','PIS'],['csll','CSLL'],['irpj','IRPJ'],['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssPatronal','INSS PATRONAL'],['aluguel','ALUGUEL'],['distribuicaoLucros','DISTRIBUIÇÃO DE LUCROS'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3']];
 const DR_IMP_KEYS={'PIS':'pis','COFINS':'cofins','IRPJ':'irpj','IR':'irpj','CSLL':'csll','IPI':'ipi','ICMS':'icms','ISS':'iss'};
 function drGetLanc(e,a,m){ if(!e.lancamentos)e.lancamentos={}; const k=keyMes(a,m); if(!e.lancamentos[k])e.lancamentos[k]={}; return e.lancamentos[k]; }
-// Apuração de ICMS mês a mês (saldo credor): saldo anterior = saldo do mês anterior + saldo inicial informado; a transportar = saldo anterior + créditos do mês − débito
-function recalcSaldoICMS(e, ano){
-  if(!e||!e.lancamentos)return;
-  for(let m=0;m<12;m++){
-    const l=drGetLanc(e,ano,m);
-    let ant=0, isImp=false;
-    // implantação (Cadastro): nesta competência o saldo anterior é o saldo credor informado
-    if(e.icmsImplantComp && e.icmsImplantComp===keyMes(ano,m)){ ant=Number(e.icmsImplantValor)||0; isImp=true; }
-    else if((Number(l.icmsSaldoInicial)||0)>0){ ant=Number(l.icmsSaldoInicial)||0; isImp=true; }   // compat campo antigo
-    else {
-      // projeta o saldo SÓ 1 competência à frente e SÓ se o mês anterior estiver FECHADO
-      const prevL = m>0 ? e.lancamentos[keyMes(ano,m-1)] : e.lancamentos[keyMes(ano-1,11)];
-      const prevFechado = prevL && prevL.fechamento && prevL.fechamento.fechado;
-      ant = prevFechado ? (Number(prevL.icmsTransportar)||0) : 0;
-    }
-    const cm=(Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0);  // crédito TOTAL (+ ajustes manuais)
-    const db=(Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0);        // débito TOTAL (+ ajustes manuais)
-    l.icmsSaldoAnt=ant;
-    l.icmsTransportar=ant+cm-db;                 // sempre calcula (para o carry entre meses fechados)
-    l.temApurICMS = isImp || cm>0 || db>0;       // houve apuração de ICMS no mês? (p/ exibição no Painel Anual)
-  }
-}
+// 5.8 (R2): a apuração de ICMS deixou de morar aqui. A REGRA está inteira em
+// src/data/icms.js, como função pura, com teste de regressão contra esta
+// versão em test/unit/icms.test.js — as quatro condições (propaga só de mês
+// fechado, projeta uma competência à frente, implantação semeia a primeira,
+// atravessa o ano) são as mesmas, número por número.
+//
+// O que mudou é o EFEITO: escrever os derivados em memória para a tela ler é
+// uma operação nomeada, e o mapper os descarta na gravação. Antes, renderizar
+// gravava — `drCalcComp`, `viewDemaisHistorico` e `viewDemaisLancamento`
+// chamavam isto durante o render, e o "Salvar" era decorativo.
+function recalcSaldoICMS(e, ano){ aplicarApuracaoICMSEmMemoria(e, ano); }
 function drCalc(e,l){
   const receita=Number(l.receita)||0;
   const carga=Number(l.cargaTributaria)||0;
@@ -453,8 +528,8 @@ function dr7(r){ return DR_IMPOSTOS7.map(([k,lab])=>({nome:lab,valor:r[k]||0}));
 function drCompSelector(){
   const anos=[]; const y=new Date().getFullYear(); for(let a=y+1;a>=y-6;a--)anos.push(a);
   const opts=[]; for(let m=0;m<12;m++){ opts.push(['m'+m,MESES[m]]); if(m%3===2){ const t='t'+(m/3+1|0); opts.push([t,TRI_LABEL[t]]); } }
-  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
-    <div class="field"><label>Competência</label><select onchange="state.comp=this.value;render()">${opts.map(([v,lab])=>`<option value="${v}" ${state.comp===v?'selected':''} ${compIsTri(v)?'style="font-weight:700"':''}>${lab}</option>`).join('')}</select></div></div>`;
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+    <div class="field"><label>Competência</label><select onchange="setComp(this.value)">${opts.map(([v,lab])=>`<option value="${v}" ${state.comp===v?'selected':''} ${compIsTri(v)?'style="font-weight:700"':''}>${lab}</option>`).join('')}</select></div></div>`;
 }
 function drFechamentoBar(e){
   const comp=state.comp, tri=compIsTri(comp), fechado=compFechado(e,state.ano,comp);
@@ -466,7 +541,11 @@ function drFechamentoBar(e){
     <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
   </div></div>`;
 }
-function toggleFechamentoComp(){ if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return; const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem}); save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }
+function toggleFechamentoComp(){ if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return; const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
+  persistirLancamento(e,state.ano,m).then(ok=>{
+    if(!ok){ /* desfaz o que não foi gravado: a tela não pode mostrar fechado o que o servidor recusou */
+      f.fechado=!f.fechado; f.log.pop(); render(); return; }
+    render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }); }
 function drImpostosTabela(e,l){
   const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0);
   const rows=impCalc.linhas.map(x=>{ const k=DR_IMP_KEYS[(x.nome||'').toUpperCase()]; const man=k&&Number(l[k])>0; return {nome:x.nome, aliquota:x.aliquota, valor: man?Number(l[k]):x.valor, manual:!!man}; });
@@ -483,14 +562,15 @@ function viewDemaisLancamento(){
   if(compIsTri(state.comp)){ const r=drCalcComp(e,state.ano,state.comp);
     return drCompSelector()+drFechamentoBar(e)+`<div class="hint">O <b>${compLabel(state.comp)}</b> é a <b>soma dos 3 meses</b> — os lançamentos são feitos nos meses individuais. Veja o consolidado abaixo ou gere o DRE do trimestre.</div>`+drResumoCard(r);
   }
-  const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
-  recalcSaldoICMS(e,state.ano);
+  const mesAtual=compMonths(state.comp)[0];
+  const l=lancParaTela(e,state.ano,mesAtual);
+  const apur=apuracaoComRascunho(e,state.ano)[mesAtual];
   const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
   return drCompSelector()+drFechamentoBar(e)+
   (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. Use <b>↺ Reabrir</b> acima para editar.</div></div>`
    :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos. Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
   <form id="drForm" onsubmit="return false">
-  <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3>${fechado?'':`<button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">⚙ Cadastrar impostos / alíquotas</button>`}</div><div class="body">
+  <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3><button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">${can('tributos')?'⚙ Cadastrar impostos / alíquotas':'⚙ Ver impostos / alíquotas'}</button></div><div class="body">
     <div class="grid g4">
       <div class="field"><label>RECEITA (faturamento)</label><input value="${fmtNum(l.receita)}" data-k="receita" data-money="1" ${oninp} ${ro}></div>
       <div class="field"><label>% CARGA TRIBUTÁRIA</label><input value="${l.cargaTributaria!=null?(Number(l.cargaTributaria)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-k="cargaTributaria" data-pct="1" placeholder="ex.: 0,33" ${oninp} ${ro}></div>
@@ -515,10 +595,10 @@ function viewDemaisLancamento(){
     </div>
     <div class="sechead">Apuração de ICMS — saldo credor a transportar</div>
     <div class="grid g4">
-      <div class="field"><label>SALDO CREDOR MÊS ANTERIOR</label><input id="drIcmsAnt" value="${fmtNum(l.icmsSaldoAnt||0)}" readonly title="Vem do ICMS a transportar apurado no mês anterior (ou da implantação no Cadastro)"></div>
+      <div class="field"><label>SALDO CREDOR MÊS ANTERIOR</label><input id="drIcmsAnt" value="${fmtNum(apur.icmsSaldoAnt||0)}" readonly title="Vem do ICMS a transportar apurado no mês anterior (ou da implantação no Cadastro)"></div>
       <div class="field"><label>(+) CRÉDITOS DE ICMS DO MÊS</label><input id="drIcmsCred" value="${fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0))}" readonly></div>
       <div class="field"><label>(−) DÉBITO DE ICMS DO MÊS</label><input id="drIcmsDeb" value="${fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0))}" readonly></div>
-      <div class="field"><label>= ICMS A TRANSPORTAR</label><input id="drIcmsTransp" value="${fmtNum(l.icmsTransportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
+      <div class="field"><label>= ICMS A TRANSPORTAR</label><input id="drIcmsTransp" value="${fmtNum(apur.icmsTransportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
     </div>
     <div class="hint" style="margin-top:10px">ICMS a transportar = <b>saldo credor do mês anterior + créditos de ICMS do mês − débito de ICMS do mês</b>. O saldo anterior é puxado automaticamente do mês anterior (ou da <b>implantação</b>, no Cadastro da empresa).<br>CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
   </div></div>
@@ -543,17 +623,57 @@ function drResumoCard(r){
     <tr class="total"><td style="text-align:left">LUCRO / PREJUÍZO</td><td class="${r.lucro>=0?'pos':'neg'}">${fmtBRL(r.lucro)}</td></tr>
   </tbody></table></div></div></div>`;
 }
-function drRecalc(){ const e=getEmp(); if(!e)return; const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
+/* --------- 5.8 (R2): fronteira transacional — rascunho em memória ---------
+ * `drRecalc` gravava CADA TECLA direto no objeto persistido. Com o servidor
+ * como fonte da verdade isso é insustentável: renderizar e digitar não podem
+ * escrever. O rascunho é uma cópia rasa da competência aberta; ele só vira
+ * dado em `drCollect`, chamado por `drSalvar` — no comando do usuário. */
+let rascunhoLanc=null;
+function rascunhoDe(e,ano,mes){
+  const chave=keyMes(ano,mes);
+  if(!rascunhoLanc || rascunhoLanc.empId!==e.id || rascunhoLanc.chave!==chave)
+    rascunhoLanc={empId:e.id, chave, ano, mes, dados:Object.assign({}, (e.lancamentos||{})[chave]||{})};
+  return rascunhoLanc.dados;
+}
+/* O que a tela deve mostrar: o rascunho, se houver um para esta competência;
+   senão o dado gravado. */
+function lancParaTela(e,ano,mes){
+  const chave=keyMes(ano,mes);
+  if(rascunhoLanc && rascunhoLanc.empId===e.id && rascunhoLanc.chave===chave) return rascunhoLanc.dados;
+  return drGetLanc(e,ano,mes);
+}
+/* Apuração de ICMS considerando o que está sendo digitado, sem tocar no
+   dado gravado — a função de apuração é pura, então basta uma visão. */
+function apuracaoComRascunho(e,ano){
+  if(!rascunhoLanc || rascunhoLanc.empId!==e.id || compDeChave(rascunhoLanc.chave).ano!==ano)
+    return apurarICMSEmpresa(e,ano);
+  const lancs=Object.assign({}, e.lancamentos||{});
+  lancs[rascunhoLanc.chave]=rascunhoLanc.dados;
+  return apurarICMSEmpresa(Object.assign({}, e, {lancamentos:lancs}), ano);
+}
+function descartarRascunho(){ rascunhoLanc=null; }
+function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes); markDirty();
   document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); });
   const box=$('#drImpostos'); if(box)box.innerHTML=drImpostosTabela(e,l); const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0));
-  recalcSaldoICMS(e,state.ano);
-  const ant=$('#drIcmsAnt'); if(ant)ant.value=fmtNum(l.icmsSaldoAnt||0);
+  const apur=apuracaoComRascunho(e,state.ano)[mes];
+  const ant=$('#drIcmsAnt'); if(ant)ant.value=fmtNum(apur.icmsSaldoAnt||0);
   const cr=$('#drIcmsCred'); if(cr)cr.value=fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0));
   const de=$('#drIcmsDeb'); if(de)de.value=fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0));
-  const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(l.icmsTransportar||0); }
-function drCollect(){ const e=getEmp(); if(!e)return; const l=drGetLanc(e,state.ano,compMonths(state.comp)[0]);
-  document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); else l[k]=el.value; }); recalcSaldoICMS(e,state.ano); }
-function drSalvar(){ const e=getEmp(); if(!e)return; if(compFechado(e,state.ano,state.comp)){ toast('Competência FECHADA — reabra para editar.','err'); return; } drCollect(); save(); toast('Lançamento salvo ✓','ok'); render(); }
+  const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(apur.icmsTransportar||0); }
+/* Único ponto em que o rascunho vira dado em memória. Continua sendo passo
+   separado da GRAVAÇÃO: quem grava é `drSalvar`. */
+function drCollect(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes);
+  document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); else l[k]=el.value; });
+  const chave=keyMes(state.ano,mes);
+  if(!e.lancamentos)e.lancamentos={};
+  e.lancamentos[chave]=Object.assign(e.lancamentos[chave]||{}, l);
+  recalcSaldoICMS(e,state.ano); }
+async function drSalvar(){ const e=getEmp(); if(!e)return; if(compFechado(e,state.ano,state.comp)){ toast('Competência FECHADA — reabra para editar.','err'); return; }
+  const m=compMonths(state.comp)[0];
+  drCollect();                                  // 5.8: o rascunho vira dado só AQUI, no comando do usuário
+  if(!await persistirLancamento(e,state.ano,m)) return;
+  rascunhoLanc=null; dirty=false;
+  toast('Lançamento salvo ✓','ok'); render(); }
 function viewDemaisPainel(){
   const e=getEmp(), r=drCalcComp(e,state.ano,state.comp);
   return drCompSelector()+drFechamentoBar(e)+`
@@ -587,7 +707,7 @@ function viewDemaisHistorico(){
   const saldo=new Set(['creditoICMS','icmsSaldoAnt']);   // saldo credor corrente: TOTAL = dezembro (não soma)
   const cell=(k,m)=>{ if(k==='creditoICMS' && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
   const tot=k=>{ if(k==='creditoICMS')return rows[11].temApurICMS?fmtNum(rows[11].creditoICMS||0):'—'; if(saldo.has(k))return fmtNum(rows[11][k]||0); let s=0; for(let m=0;m<12;m++)s+=rows[m][k]||0; return fmtNum(s); };
-  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
     <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Painel anual — ${state.ano}</div></div>
   <div class="scroll"><table class="tbl"><thead><tr><th>Conta / ${state.ano}</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
     ${linhas.map(([k,lab])=>{
@@ -599,19 +719,36 @@ function viewDemaisHistorico(){
 }
 function openImpostosCadastro(){
   const imps=(db.config&&db.config.impostos)||[];
+  /* 5.7 (A1): a tabela deixou de ser deste navegador — é do escritório
+     inteiro. Analista vê; quem altera é admin. */
+  const podeEditar=can('tributos'); const ro=podeEditar?'':' readonly';
   const rows=imps.map((im,i)=>`<div class="grid g2" data-imp="${i}" style="margin-bottom:8px">
-    <div class="field"><label>Imposto</label><input value="${esc(im.nome)}" data-ik="nome"></div>
-    <div class="field"><label>Alíquota (%)</label><div style="display:flex;gap:6px"><input value="${(Number(im.aliquota)*100).toLocaleString('pt-BR',{maximumFractionDigits:4})}" data-ik="aliquota"><button class="btn danger sm" onclick="rmImposto(${i})">✕</button></div></div>
+    <div class="field"><label>Imposto</label><input value="${esc(im.nome)}" data-ik="nome"${ro}></div>
+    <div class="field"><label>Alíquota (%)</label><div style="display:flex;gap:6px"><input value="${(Number(im.aliquota)*100).toLocaleString('pt-BR',{maximumFractionDigits:4})}" data-ik="aliquota"${ro}>${podeEditar?`<button class="btn danger sm" onclick="rmImposto(${i})">✕</button>`:''}</div></div>
   </div>`).join('');
-  openPopup('Cadastro de Impostos e Alíquotas', `<div class="hint">Alíquotas nominais de cada imposto (aba "Calculo débitos"). A carga tributária informada é distribuída entre os impostos proporcionalmente a estas alíquotas.</div>
-    <div id="impList">${rows}</div>
-    <button class="btn out sm" onclick="addImposto()">+ Adicionar imposto</button>
-    <div style="margin-top:16px;text-align:right"><button class="btn success" onclick="salvarImpostos()">💾 Salvar impostos</button></div>`);
+  openPopup('Cadastro de Impostos e Alíquotas', `<div class="hint">Alíquotas nominais de cada imposto (aba "Calculo débitos"). A carga tributária informada é distribuída entre os impostos proporcionalmente a estas alíquotas.<br><b>Valem para o escritório inteiro</b> — alterar uma alíquota muda o DRE de todas as empresas.</div>
+    <div id="impList">${rows||'<div style="color:#64748b;font-size:12px;padding:10px">Nenhuma alíquota cadastrada.</div>'}</div>
+    ${podeEditar
+      ? `<button class="btn out sm" onclick="addImposto()">+ Adicionar imposto</button>
+    <div style="margin-top:16px;text-align:right"><button class="btn success" onclick="salvarImpostos()">💾 Salvar impostos</button></div>`
+      : `<div style="margin-top:14px;color:#64748b;font-size:12px">Somente leitura. Alterar a tabela de alíquotas é atribuição do administrador.</div>`}`);
 }
 function coletarImpostos(){ const arr=[]; document.querySelectorAll('#impList [data-imp]').forEach(row=>{ const nome=row.querySelector('[data-ik="nome"]').value.trim(); const aliq=(parseNum(row.querySelector('[data-ik="aliquota"]').value)||0)/100; if(nome)arr.push({nome,aliquota:aliq}); }); return arr; }
-function addImposto(){ if(!db.config)db.config={}; db.config.impostos=coletarImpostos(); db.config.impostos.push({nome:'',aliquota:0}); openImpostosCadastro(); }
-function rmImposto(i){ db.config.impostos=coletarImpostos(); db.config.impostos.splice(i,1); openImpostosCadastro(); }
-function salvarImpostos(){ db.config.impostos=coletarImpostos(); save(); closePopup(); toast('Impostos atualizados ✓','ok'); render(); }
+function addImposto(){ if(!exigir('tributos','Só o administrador altera a tabela de alíquotas.'))return; if(!db.config)db.config={}; db.config.impostos=coletarImpostos(); db.config.impostos.push({nome:'',aliquota:0}); openImpostosCadastro(); }
+function rmImposto(i){ if(!exigir('tributos','Só o administrador altera a tabela de alíquotas.'))return; db.config.impostos=coletarImpostos(); db.config.impostos.splice(i,1); openImpostosCadastro(); }
+/* 5.7 (A1): a tabela de alíquotas é ENTRADA DE CÁLCULO e agora mora no
+   banco. Escrever é ação de admin — a RLS (`config_tributos_write`) é quem
+   decide de verdade; o guard aqui só evita o usuário descobrir isso depois
+   de digitar tudo. Alterar uma alíquota muda o DRE de TODAS as empresas. */
+async function salvarImpostos(){
+  if(!exigir('tributos','Só o administrador altera a tabela de alíquotas.')) return;
+  const lista=coletarImpostos();
+  const ok=await gravarComAviso(async ()=>{
+    db.config.impostos = await salvarTributos(lista);
+    return true;
+  },'tabela de alíquotas');
+  if(!ok) return;
+  closePopup(); toast('Impostos atualizados ✓','ok'); render(); }
 
 /* ---------- FECHAMENTO ---------- */
 function fmtDT(iso){ if(!iso)return ''; const d=new Date(iso); return d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
@@ -635,7 +772,10 @@ function toggleFechamento(){
   const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes); if(!l.fechamento)l.fechamento={fechado:false,log:[]};
   const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString();
   f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
-  save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok');
+  persistirLancamento(e,state.ano,state.mes).then(ok=>{
+    if(!ok){ f.fechado=!f.fechado; f.log.pop(); render(); return; }
+    render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok');
+  });
 }
 function verLogFechamento(){
   const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); const log=(l.fechamento&&l.fechamento.log)||[];
@@ -796,7 +936,7 @@ function closePopup(){ $('#popup').classList.remove('show'); }
 /* ============================ PERÍODO ============================ */
 function periodSelector(){
   const anos=[]; const y=new Date().getFullYear(); for(let a=y+1;a>=y-6;a--)anos.push(a);
-  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><div class="field"><label>Mês</label><select onchange="state.mes=+this.value;render()">${MESES.map((m,i)=>`<option value="${i}" ${i===state.mes?'selected':''}>${m}</option>`).join('')}</select></div></div>`;
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><div class="field"><label>Mês</label><select onchange="setMes(this.value)">${MESES.map((m,i)=>`<option value="${i}" ${i===state.mes?'selected':''}>${m}</option>`).join('')}</select></div></div>`;
 }
 
 /* ============================ PAINEL DO MÊS (DASHMENSAL) ============================ */
@@ -861,7 +1001,7 @@ function viewAnual(){
   const socs=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).socios)||0);
   const totRec=sum(receitas), totDesp=sum(despesas), totLP=sum(lp), totCompras=sum(compras);
   const anos=collectAnos(e);
-  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${(anos.length?anos:[state.ano]).map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${(anos.length?anos:[state.ano]).map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
     <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Réplica da aba <b>DASHANUAL</b> — ${state.ano}</div></div>
   <div class="kpis">
     <div class="kpi"><div class="lbl">Receita anual</div><div class="val">${fmtBRL(totRec)}</div></div>
@@ -908,13 +1048,48 @@ function viewLancamento(){
   </fieldset></form>`;
 }
 function bancoRow(b,i){ return `<div class="grid g2" style="margin-bottom:8px" data-banco="${i}"><div class="field"><label>Banco</label><input value="${esc(b.nome)}" data-bk="nome" oninput="markDirty()"></div><div class="field"><label>Valor</label><div style="display:flex;gap:6px"><input value="${fmtNum(b.valor)}" data-bk="valor" data-money="1" oninput="markDirty()"><button class="btn danger sm" type="button" onclick="rmBanco(${i})">✕</button></div></div></div>`; }
-let dirty=false; function markDirty(){ dirty=true; }
-function addBanco(){ collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); if(!l.bancos)l.bancos=[]; l.bancos.push({nome:'',valor:0}); render(); }
-function rmBanco(i){ collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); l.bancos.splice(i,1); render(); }
+/* --------- 5.9 (R4): `dirty` deixa de gravar no mês errado ---------
+ * `dirty` era marcado no formulário de lançamento e só era limpo em
+ * `saveLanc`. Editar janeiro, navegar para março e fechar a aba fazia o
+ * `beforeunload` gravar EM MARÇO os campos que o DOM tinha na hora — sem
+ * aviso e sem chance de desfazer.
+ *
+ * Agora a marcação carrega O CONTEXTO da edição. Trocar de competência, de
+ * empresa ou de aba pede confirmação e descarta; o flush automático só
+ * acontece se o contexto ainda for o mesmo. */
+let dirty=false, dirtyCtx=null;
+function contextoEdicao(){ return [state.empId,state.view,state.nav,state.ano,state.mes,state.comp].join('|'); }
+function markDirty(){ dirty=true; dirtyCtx=contextoEdicao(); }
+function limparDirty(){ dirty=false; dirtyCtx=null; descartarRascunho(); }
+/* Envolve toda navegação que pode abandonar edição não salva. */
+function comAvisoDeSaida(acao){
+  if(!dirty){ acao(); return; }
+  confirmModal('Alterações não salvas',
+    'Você alterou esta tela e ainda não clicou em Salvar.\n\nSair mesmo assim? As alterações serão descartadas.',
+    ()=>{ limparDirty(); acao(); });
+  $('#mMsg').style.whiteSpace='pre-wrap';
+}
+function setAno(v){ comAvisoDeSaida(()=>{ state.ano=+v; render(); }); }
+function setMes(v){ comAvisoDeSaida(()=>{ state.mes=+v; render(); }); }
+function setComp(v){ comAvisoDeSaida(()=>{ state.comp=v; render(); }); }
+/* `visibilitychange` é mais confiável que `beforeunload`: em celular e em
+ * troca de aba o `beforeunload` simplesmente não dispara. */
+function flushPendente(){
+  if(!dirty) return;
+  /* Contexto diferente do que foi marcado = o DOM na tela NÃO é o do mês
+     editado. Gravar aqui seria o bug R4 de volta. */
+  if(dirtyCtx!==contextoEdicao()){ limparDirty(); return; }
+  if(document.querySelector('#lancForm')){ const e=getEmp(); if(!e)return; collectLancInto(); persistirLancamento(e,state.ano,state.mes).then(ok=>{ if(ok)limparDirty(); }); }
+}
+function addBanco(){ markDirty(); collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); if(!l.bancos)l.bancos=[]; l.bancos.push({nome:'',valor:0}); render(); }
+function rmBanco(i){ markDirty(); collectLancInto(); const e=getEmp(),l=getLanc(e,state.ano,state.mes); l.bancos.splice(i,1); render(); }
 function collectLancInto(){ const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes);
   document.querySelectorAll('#lancForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.money)l[k]=parseNum(el.value); else if(el.dataset.int)l[k]=parseInt(el.value)||0; else l[k]=el.value; });
   if(document.querySelector('#bancos')){ const bancos=[]; document.querySelectorAll('#bancos [data-banco]').forEach(row=>{ bancos.push({nome:row.querySelector('[data-bk="nome"]').value,valor:parseNum(row.querySelector('[data-bk="valor"]').value)}); }); l.bancos=bancos; } }
-function saveLanc(){ const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); if(l.fechamento&&l.fechamento.fechado){ toast('Mês FECHADO — reabra para editar.','err'); return; } collectLancInto(); save(); dirty=false; toast('Lançamento salvo ✓','ok'); }
+async function saveLanc(){ const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); if(l.fechamento&&l.fechamento.fechado){ toast('Mês FECHADO — reabra para editar.','err'); return; }
+  collectLancInto();
+  if(!await persistirLancamento(e,state.ano,state.mes)) return;   // 5.9: `dirty` só cai quando o servidor confirmou
+  dirty=false; toast('Lançamento salvo ✓','ok'); }
 
 /* ============================ HISTÓRICO ============================ */
 function collectAnos(e){ const s=new Set([state.ano]); Object.keys(e.lancamentos||{}).forEach(k=>s.add(+k.slice(0,4))); return [...s].sort((a,b)=>b-a); }
@@ -927,7 +1102,7 @@ function viewHistorico(){
     if(type==='pct')return `<td class="${v>=0?'pos':'neg'}">${fmtPct(v)}</td>`;
     return `<td class="${type==='moneyC'?(v>=0?'pos':'neg'):''}">${fmtNum(v)}</td>`; }
   function totCell(li){ const [,,type]=li; if(type==='txt'||type==='pct')return '<td>—</td>'; let s=0; for(let m=0;m<12;m++)s+=val(li,m); return `<td class="${type==='moneyC'?(s>=0?'pos':'neg'):''}" style="font-weight:800">${fmtNum(s)}</td>`; }
-  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value;render()">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><button class="btn out sm" style="margin-left:auto" onclick="exportCSV()">⭳ Exportar CSV do ano</button></div>
+  return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div><button class="btn out sm" style="margin-left:auto" onclick="exportCSV()">⭳ Exportar CSV do ano</button></div>
   <div class="scroll"><table class="tbl"><thead><tr><th>CONTROLE CONTÁBIL / ${state.ano}</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
     ${linhas.map(li=>{const t=li[0]==='__totalDesp'||li[0]==='__lucro'; return `<tr class="${t?'total':''}"><td>${li[1]}</td>${[...Array(12)].map((_,m)=>cell(li,m)).join('')}${totCell(li)}</tr>`;}).join('')}
   </tbody></table></div>
@@ -986,9 +1161,11 @@ function socioBlock(s,i){ return `<div class="socio" data-socio="${i}"><button c
     <div class="field"><label>Cotas (R$)</label><input value="${esc(s.cotasValor)}" data-sk="cotasValor"></div><div class="field"><label>Cotas (%)</label><input value="${esc(s.cotasPct)}" data-sk="cotasPct"></div>
     <div class="field" style="grid-column:span 2"><label>Qualificação / Endereço</label><input value="${esc(s.endereco)}" data-sk="endereco"></div></div></div>`; }
 function collectCadInto(){ const e=getEmp(); if(!e)return; document.querySelectorAll('#cadForm [data-c]').forEach(el=>{ const k=el.dataset.c; if(el.dataset.pct)e[k]=(parseNum(el.value)||0)/100; else if(el.dataset.bool)e[k]=(el.value==='1'); else if(el.dataset.money)e[k]=parseNum(el.value); else e[k]=el.value; }); const socios=[]; document.querySelectorAll('#socios [data-socio]').forEach(b=>{ const o={}; b.querySelectorAll('[data-sk]').forEach(el=>o[el.dataset.sk]=el.value); socios.push(o); }); e.socios=socios; }
-function addSocio(){ collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
-function rmSocio(i){ collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }
-function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selecionada.','err'); return; } collectCadInto(); if(!e.razaoSocial || !e.razaoSocial.trim()){ toast('⚠ Informe a Razão social para salvar.','err'); const inp=document.querySelector('#cadForm [data-c="razaoSocial"]'); if(inp){ inp.focus(); inp.style.borderColor='#dc2626'; } return; } save(); setTop(e); renderEmpList(); toast('Cadastro salvo ✓','ok'); }
+function addSocio(){ markDirty(); collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
+function rmSocio(i){ markDirty(); collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }
+async function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selecionada.','err'); return; } collectCadInto(); if(!e.razaoSocial || !e.razaoSocial.trim()){ toast('⚠ Informe a Razão social para salvar.','err'); const inp=document.querySelector('#cadForm [data-c="razaoSocial"]'); if(inp){ inp.focus(); inp.style.borderColor='#dc2626'; } return; }
+  if(!await persistirEmpresa(e)) return;
+  dirty=false; setTop(e); renderEmpList(); toast('Cadastro salvo ✓','ok'); }
 
 /* ============================ CONSULTA CNPJ (BrasilAPI · ReceitaWS) ============================ */
 function fmtCnpj14(d){ d=String(d||'').replace(/\D/g,'').padStart(14,'0'); return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'); }
@@ -1034,19 +1211,55 @@ async function doBuscarCNPJ(){
     // dedup por CNPJ
     const dig=normCnpj(o.cnpj); let e=e0;
     const existente=db.empresas.find(x=>x.id!==e0.id && normCnpj(x.cnpj)===dig);
-    if(existente){ const ehBranco=!e0.razaoSocial && Object.keys(e0.lancamentos||{}).length===0; if(ehBranco)db.empresas=db.empresas.filter(x=>x.id!==e0.id); state.empId=existente.id; e=existente; }
-    applyCNPJData(e,o); save(); setTop(e); renderEmpList(); render();
+    if(existente){ const ehBranco=!e0.razaoSocial && semLancamentoReal(e0); if(ehBranco)await descartarEmpresaEmBranco(e0); state.empId=existente.id; e=existente; }
+    applyCNPJData(e,o);
+    /* NÃO grava: os dados da Receita entram no formulário e quem confirma é
+       o usuário, no botão Salvar. O toast já dizia isso; antes ele mentia. */
+    markDirty(); setTop(e); renderEmpList(); render();
     toast('Dados da Receita preenchidos ✓ — confira e clique em Salvar','ok');
   }catch(err){ const s=document.querySelector('#cnpjStatus'); if(s)s.innerHTML='<span style="color:#dc2626">✕ '+esc(err.message)+'</span>'; toast('Falha na consulta do CNPJ.','err'); }
 }
+/* A dedup por CNPJ descarta a empresa em branco que o "Nova empresa" acabou
+   de criar. Ela JÁ EXISTE no servidor — tirar só do array local a faria
+   voltar no próximo carregamento. É o A5 em miniatura. */
+function semLancamentoReal(e){
+  return Object.values((e&&e.lancamentos)||{}).every(l=>
+    Object.keys(l||{}).every(k=>
+      k==='icmsSaldoAnt'||k==='icmsTransportar'||k==='temApurICMS'||k==='_id'||k==='_versao'||
+      l[k]===0||l[k]===''||l[k]==null||(Array.isArray(l[k])&&!l[k].length)));
+}
+async function descartarEmpresaEmBranco(e){
+  if(!e) return;
+  await gravarComAviso(()=>excluirEmpresa(e.id, e._versao),'descarte da empresa em branco');
+  db.empresas=db.empresas.filter(x=>x.id!==e.id);
+}
 function novaEmpresaObj(){ return {id:uid(),codigo:'',razaoSocial:'',cnpj:'',responsavel:'',regimeFiscal:'Simples Nacional',metaComprasPct:0.5,socios:[],lancamentos:{}}; }
 function irParaEditar(id){ const e=novaEmpresaObj(); if(id)return; } // placeholder (não usado)
-function abrirNovaCadastro(prep){ const e=novaEmpresaObj(); db.empresas.push(e); save(); state.nav='cad-empresas'; state.empId=e.id; renderSideNav(); renderTop(); render(); if(prep)setTimeout(prep,160); }
+async function abrirNovaCadastro(prep){
+  const e=novaEmpresaObj();
+  /* A empresa nasce NO SERVIDOR. Empurrá-la para a lista antes de gravar era
+     o que fazia o usuário preencher um cadastro inteiro para descobrir no
+     fim que nada tinha sido aceito. */
+  if(!await persistirEmpresa(e)) return;
+  db.empresas.push(e);
+  state.nav='cad-empresas'; state.empId=e.id; renderSideNav(); renderTop(); render(); if(prep)setTimeout(prep,160); }
 function newEmpresa(){ abrirNovaCadastro(); toast('Nova empresa — preencha o cadastro (código e responsável inclusos).'); }
 function newEmpresaPDF(){ abrirNovaCadastro(()=>{ const i=$('#cadPdfFile'); if(i)i.click(); }); toast('Selecione o PDF (PGDAS-D, Relatório Domínio ou Cartão CNPJ).'); }
 function newEmpresaCNPJ(){ abrirNovaCadastro(()=>{ const i=document.querySelector('#cnpjLookup'); if(i)i.focus(); }); toast('Digite o CNPJ e clique em Atualizar pela Receita.'); }
 function irParaDiag(id, ano, mes){ const e=db.empresas.find(x=>x.id===id); if(!e)return; closePopup(); if(ano!=null)state.ano=+ano; if(mes!=null)state.mes=+mes; state.nav=(e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional')?'diag-demais':'diag-simples'; renderSideNav(); abrirDiag(id); }
-function delEmpresa(){ const e=getEmp(); if(!e)return; confirmModal('Excluir empresa',`Excluir "${e.razaoSocial||'(sem nome)'}" e todos os lançamentos? Não pode ser desfeito.`,()=>{ db.empresas=db.empresas.filter(x=>x.id!==state.empId); state.empId=null; state.nav='cad-empresas'; save(); renderSideNav(); renderTop(); render(); toast('Empresa excluída.'); }); }
+/* 5.5 (A5): excluir passou a ser uma marcação no servidor, não um filtro no
+   array local. Era o filtro local que fazia a empresa RESSUSCITAR no
+   próximo carregamento — o sync era upsert-only e nunca soube da exclusão.
+   Como agora é `excluido_em`, o histórico contábil fica preservado e um
+   administrador consegue desfazer. */
+function delEmpresa(){ const e=getEmp(); if(!e)return;
+  confirmModal('Excluir empresa',`Excluir "${e.razaoSocial||'(sem nome)'}" e todos os lançamentos?\n\nO registro é marcado como excluído e some do sistema. O histórico é preservado no servidor — só um administrador consegue restaurar.`,async ()=>{
+    const ok=await gravarComAviso(()=>excluirEmpresa(e.id, e._versao),'exclusão da empresa');
+    if(!ok) return;
+    db.empresas=db.empresas.filter(x=>x.id!==e.id);
+    state.empId=null; state.nav='cad-empresas'; descartarRascunho(); dirty=false;
+    renderSideNav(); renderTop(); render(); toast('Empresa excluída.'); });
+  $('#mMsg').style.whiteSpace='pre-wrap'; }
 function initCadPdf(){ const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if(!drop)return;
   drop.onclick=()=>file.click();
   file.onchange=ev=>{ if(ev.target.files.length)readCadPDFs(ev.target.files); ev.target.value=''; };
@@ -1054,8 +1267,9 @@ function initCadPdf(){ const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if
   ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
   drop.addEventListener('drop',e=>{ const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'); if(fs.length)readCadPDFs(fs); else toast('Solte um ou mais PDFs.','err'); }); }
 async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]); if(files.length<2)return;
-  const e=getEmp(); let extra=0; for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj))){ applyDocMes(e,o); extra++; } }catch(err){} }
-  if(extra){ save(); render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
+  const e=getEmp(); let extra=0; const comps=[];
+  for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj))){ applyDocMes(e,o); comps.push([o.ano,o.mes]); extra++; } }catch(err){ console.error('PDF em lote', err); } }
+  if(extra){ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
 async function readCadPDF(f){
   const st=$('#cadPdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet). Preencha manualmente.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
@@ -1065,12 +1279,14 @@ async function readCadPDF(f){
     if(pg){  // ---- documento reconhecido (PGDAS-D / Domínio / Comparativo) ----
       const existente=db.empresas.find(x=>x.id!==state.empId && pg.cnpj && normCnpj(x.cnpj)===normCnpj(pg.cnpj));
       let alvo=getEmp();
-      const ehBranco = alvo && !alvo.razaoSocial && Object.keys(alvo.lancamentos||{}).length===0;
-      if(existente){ if(ehBranco){ db.empresas=db.empresas.filter(x=>x.id!==state.empId); } state.empId=existente.id; alvo=existente; }
+      const ehBranco = alvo && !alvo.razaoSocial && semLancamentoReal(alvo);
+      if(existente){ if(ehBranco){ await descartarEmpresaEmBranco(getEmp()); } state.empId=existente.id; alvo=existente; }
       applyDocCadastro(alvo,pg);
       applyDocMes(alvo,pg);
       if(pg.mes!=null){ state.ano=pg.ano; state.mes=pg.mes; }
-      save(); renderEmpList(); setTop(alvo); render();
+      if(!await persistirEmpresa(alvo)) return;
+      if(pg.mes!=null && !await persistirLancamento(alvo,pg.ano,pg.mes)) return;
+      renderEmpList(); setTop(alvo); render();
       const st2=$('#cadPdfStatus');
       const acoes=(pg.mes!=null)?`<div style="margin-top:10px;display:flex;gap:8px"><button class="btn success sm" onclick="setView('painel')">Ver painel de ${MESES[pg.mes]}/${pg.ano}</button><button class="btn out sm" onclick="setView('lancamento')">Conferir lançamento</button></div>`:'';
       if(st2)st2.innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido${existente?' — empresa já existia, dados atualizados':''}.</div>`+docResumo(pg)+acoes;
@@ -1080,7 +1296,10 @@ async function readCadPDF(f){
     // ---- fallback: Cartão CNPJ / Contrato Social ----
     const d=extractCadastro(text); const e=getEmp(); let n=0;
     Object.keys(d).forEach(k=>{ if(d[k]){ e[k]=d[k]; n++; } });
-    save(); render(); const st2=$('#cadPdfStatus'); if(st2)st2.innerHTML=n?`✓ <b>${n}</b> campo(s) preenchido(s) a partir de <b>${esc(f.name)}</b>. Confira e clique em <b>Salvar cadastro</b>.`:`Li o PDF mas não reconheci os campos padrão. Preencha manualmente.`;
+    /* Só preenche a tela — a mensagem manda clicar em Salvar, e agora é
+       verdade. Antes gravava por baixo e pedia para salvar de novo. */
+    if(n)markDirty();
+    render(); const st2=$('#cadPdfStatus'); if(st2)st2.innerHTML=n?`✓ <b>${n}</b> campo(s) preenchido(s) a partir de <b>${esc(f.name)}</b>. Confira e clique em <b>Salvar cadastro</b>.`:`Li o PDF mas não reconheci os campos padrão. Preencha manualmente.`;
     if(n)toast(n+' campo(s) preenchido(s) do PDF ✓','ok');
   }catch(err){ console.error(err); const s=$('#cadPdfStatus'); if(s)s.innerHTML='<span style="color:#dc2626">Não consegui ler este PDF (pode ser imagem/digitalizado). Preencha manualmente.</span>'; }
 }
@@ -1430,41 +1649,36 @@ function importBackup(ev){
       limpar(); return;
     }
 
-    confirmModal('Restaurar backup',`Substituir os dados atuais por ${d.empresas.length} empresa(s) do arquivo?\n\nUm ponto de retorno é guardado antes da troca — dá para desfazer.`,()=>{
-      const snap=snapshotAntesDeRestaurar(db);
-      if(!snap.ok){
-        confirmModal('Sem ponto de retorno', `Não foi possível guardar a base atual antes de substituí-la (${snap.erro}).\n\nSe continuar, a restauração NÃO poderá ser desfeita. Exporte um backup da base atual antes.\n\nConfirmar mesmo assim?`, ()=>aplicarBackup(d,false));
-        $('#mMsg').style.whiteSpace='pre-wrap';
-        return;
-      }
-      aplicarBackup(d,true);
-    });
+    /* --------- 5.10: restaurar backup deixou de ser operação de tela ---------
+     * Enquanto a base vivia no navegador de UMA pessoa, "substituir os dados
+     * atuais" afetava só ela. Agora a base é compartilhada por 10-15
+     * pessoas: restaurar um arquivo de ontem apagaria o trabalho de todo o
+     * escritório, sem trilha e sem desfazer — o ponto de retorno em
+     * `localStorage` não alcança o servidor.
+     *
+     * A importação de uma base inteira é a FASE 07, que tem dry-run,
+     * relatório de paridade e conversão dos ids legados (C3). Recusar aqui é
+     * mais honesto do que oferecer um botão que ninguém deveria apertar.
+     *
+     * O que continua funcionando é o EXPORTAR: tirar cópia dos dados é
+     * seguro e é o que o escritório usa no dia a dia. */
+    const legado=(d.empresas||[]).filter(x=>!ehUUID(x.id)).length;
+    confirmModal('Restauração não é feita por aqui',
+      `O arquivo tem ${d.empresas.length} empresa(s) e foi lido sem erro`+
+      (legado?` — ${legado} com identificador do formato antigo.`:'.')+
+      `\n\nA base agora é compartilhada pelo escritório inteiro. Substituí-la a partir de um arquivo apagaria o trabalho de todos, sem trilha e sem desfazer.\n\nImportar uma base completa é feito pela ferramenta de migração, que confere os dados antes de gravar. Fale com o responsável técnico.\n\nExportar backup continua disponível e é o que você deve usar para guardar cópia.`,
+      ()=>{});
     $('#mMsg').style.whiteSpace='pre-wrap';
+    toast('Restauração pela tela foi desativada — veja o aviso','err');
     limpar();
   };
   rd.readAsText(f);
 }
-function aplicarBackup(d, desfazivel){
-  db=d; migrarDB();
-  if(!save()) return;                    // gravação falhou: o aviso já foi dado
-  state.empId=null; state.nav='cad-empresas';
-  sincronizarCampoUsuario();
-  renderSideNav(); renderTop(); render();
-  toast(desfazivel?'Backup restaurado ✓ — dá para desfazer':'Backup restaurado ✓','ok');
-}
-function desfazerBackup(){
-  const anterior=desfazerRestauracao();
-  if(!anterior){ toast('Não há ponto de retorno.','err'); return; }
-  confirmModal('Desfazer restauração', `Voltar para a base de antes da última restauração (${(anterior.empresas||[]).length} empresa(s))?`, ()=>{
-    db=anterior; migrarDB();
-    if(!save()) return;
-    descartarSnapshot();
-    stamp();   // save() carimbou ANTES do descarte; recarimbar esconde o botão Desfazer
-    state.empId=null; state.nav='cad-empresas';
-    renderSideNav(); renderTop(); render();
-    toast('Restauração desfeita ✓','ok');
-  });
-}
+/* 5.10 — `aplicarBackup` e `desfazerBackup` foram removidas junto com a
+   restauração pela tela. O ponto de retorno que elas usavam vivia no
+   `localStorage` e não tinha como desfazer nada no servidor; mantê-las seria
+   manter um botão "Desfazer" que não desfaz. O snapshot herdado da fase 02 é
+   descartado no boot — ver `descartarSnapshot()` em bootApp. */
 function exportCSV(){ const e=getEmp(); if(!e){ toast('Selecione uma empresa antes de exportar.','err'); return; } const lines=[['Conta',...MESES_ABR,'TOTAL'].join(';')]; const rows=[['RECEITA','receitas'],...CUSTOS.map(([k,l])=>[l,k])]; rows.forEach(([lab,k])=>{ let tot=0; const cols=[...Array(12)].map((_,m)=>{const v=Number(getLancRO(e,state.ano,m)[k])||0;tot+=v;return fmtNum(v);}); lines.push([lab,...cols,fmtNum(tot)].join(';')); }); const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`historico-${(e.razaoSocial||'empresa').replace(/\W+/g,'_')}-${state.ano}.csv`; a.click(); toast('CSV exportado ✓','ok'); }
 
 /* ============================ IMPORTAR PDF (dados mensais) ============================ */
@@ -1487,7 +1701,7 @@ function initDrop(){ const drop=$('#drop'),file=$('#pdfFile'); if(!drop)return; 
 function handlePDFs(files){ files=[...files]; if(files.length===1)return handlePDF(files[0]); return handlePDFLote(files); }
 async function handlePDFLote(files){
   const st=$('#pdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou.</span>'; return; }
-  const e=getEmp(); st.innerHTML='Lendo <b>'+files.length+'</b> PDFs...'; const res=[];
+  const e=getEmp(); st.innerHTML='Lendo <b>'+files.length+'</b> PDFs...'; const res=[]; const comps=[];
   for(const f of files){
     try{ const text=await pdfText(f); let o=null;
       if(/RESUMO POR ACUMULADOR/i.test(text)){ const pages=await pdfPositions(f); o=parseAcumulador(pages); }
@@ -1497,12 +1711,14 @@ async function handlePDFLote(files){
         const r2=applyDocMes(e,o);
         if(r2&&r2.bloqueado){ res.push(esc(f.name)+' — '+(r2.motivo==='cnpj'?'<span style="color:#dc2626">⛔ CNPJ de raiz diferente, bloqueado</span>':'<span style="color:#dc2626">🔒 mês fechado</span>')); continue; }
         const grup=(o.tipo==='acumulador'||o.tipo==='efdpiscofins'); const fil=grup&&o.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)&&normCnpj(e.cnpj)!==normCnpj(o.cnpj);
+        comps.push([o.ano,o.mes]);
         res.push(esc(f.name)+' — <span style="color:#0f766e">✓ '+esc(o.tipoNome)+' → '+MESES[o.mes]+'/'+o.ano+'</span>'+(fil?' <span style="color:#2563eb">(filial '+cnpjFilial(o.cnpj)+', somado)</span>':''));
       } else if(o){ res.push(esc(f.name)+' — reconhecido, mas sem período'); }
       else res.push(esc(f.name)+' — <span style="color:#dc2626">não reconhecido</span> (importe individualmente)');
     }catch(err){ res.push(esc(f.name)+' — <span style="color:#dc2626">erro ao ler</span>'); }
   }
-  save(); $('#candBox').innerHTML='<div style="color:#0f766e;font-weight:600">Importação em lote concluída</div>'; $('#candActions').style.display='none';
+  if(!await persistirCompetencias(e,comps)) return;
+  $('#candBox').innerHTML='<div style="color:#0f766e;font-weight:600">Importação em lote concluída</div>'; $('#candActions').style.display='none';
   st.innerHTML='<b>'+files.length+' arquivo(s):</b><br>'+res.join('<br>')+'<div style="margin-top:8px"><button class="btn success sm" onclick="setView(\'painel\')">Ver painel</button> <button class="btn out sm" onclick="setView(\'anual\')">Ver painel anual</button></div>';
   toast('Lote importado ✓','ok');
 }
@@ -1533,7 +1749,7 @@ function showDocPanel(pg){
   if(raizDif){ b.textContent='⛔ Bloqueado — CNPJ de raiz diferente'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
   else{ b.disabled=false; b.classList.remove('btn-off'); b.textContent=(filial&&grupavel?'➕ Somar ao grupo — ':'✓ Aplicar a ')+(pg.mes!=null?MESES[pg.mes]+'/'+pg.ano:'este mês'); b.setAttribute('onclick','applyDoc()'); }
 }
-function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.mes==null){ toast('Não identifiquei o período no documento.','err'); return; }
+async function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.mes==null){ toast('Não identifiquei o período no documento.','err'); return; }
   const res=applyDocMes(e,pgPending);
   if(res&&res.bloqueado){
     if(res.motivo==='cnpj') toast('⛔ CNPJ de raiz diferente ('+esc(res.cnpj)+') da empresa ('+esc(e.cnpj||'sem CNPJ')+'). Importação bloqueada.','err');
@@ -1541,7 +1757,8 @@ function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.mes==n
     return;
   }
   const somou=(pgPending.tipo==='acumulador'||pgPending.tipo==='efdpiscofins')&&pgPending.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(pgPending.cnpj)&&normCnpj(e.cnpj)!==normCnpj(pgPending.cnpj);
-  save(); toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+' somada a ':'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); }
+  if(!await persistirLancamento(e,pgPending.ano,pgPending.mes)) return;
+  toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+' somada a ':'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); }
 function extractCandidates(text){ const norm=text.replace(/\s+/g,' '); const re=/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g; const seen=new Map(); let m; while((m=re.exec(norm))){ const raw=m[1],val=parseNum(raw); if(val<=0)continue; const ctx=norm.slice(Math.max(0,m.index-45),m.index).replace(/R\$/g,'').trim(); if(!seen.has(raw))seen.set(raw,{val,raw,ctx,guess:guessTarget(ctx)}); } pdfCandidates=[...seen.values()].sort((a,b)=>b.val-a.val).slice(0,40); renderCandidates(); }
 function guessTarget(ctx){ const c=ctx.toLowerCase();
   if(/al[ií]quota/.test(c))return 'aliquotaSimplesInf'; if(/rbt\s*12|receita bruta.*12|acumulad/.test(c))return 'rbt12';
@@ -1552,11 +1769,23 @@ function guessTarget(ctx){ const c=ctx.toLowerCase();
 function renderCandidates(){ const box=$('#candBox'); $('#candCount').textContent=pdfCandidates.length+' valor(es)'; if(!pdfCandidates.length){ box.innerHTML='<div style="color:#64748b;font-size:12px;padding:10px">Nenhum valor monetário reconhecido.</div>'; $('#candActions').style.display='none'; return; }
   box.innerHTML='<div class="candlist">'+pdfCandidates.map((c,i)=>`<div class="cand"><span class="cv">${c.raw}</span><span class="ck" title="${esc(c.ctx)}">${esc(c.ctx||'—')}</span><select data-ci="${i}">${PDF_TARGETS.map(([k,lab])=>`<option value="${k}" ${k===c.guess?'selected':''}>${lab}</option>`).join('')}</select></div>`).join('')+'</div>';
   const act=$('#candActions'); act.style.display='flex'; const b=act.querySelector('button'); b.textContent='✓ Aplicar ao mês '+MESES[state.mes]+'/'+state.ano; b.setAttribute('onclick','applyCandidates()'); }
-function applyCandidates(){ const e=getEmp(),l=getLanc(e,state.ano,state.mes); let n=0; document.querySelectorAll('#candBox select[data-ci]').forEach(sel=>{ const k=sel.value; if(!k)return; const c=pdfCandidates[+sel.dataset.ci]; if(k==='aliquotaSimplesInf')l[k]=c.raw; else l[k]=c.val; n++; }); if(!n){ toast('Nenhum campo mapeado.','err'); return; } save(); toast(n+' valor(es) aplicado(s) a '+MESES[state.mes]+'/'+state.ano+' ✓','ok'); setView('lancamento'); }
+async function applyCandidates(){ const e=getEmp(),l=getLanc(e,state.ano,state.mes); let n=0; document.querySelectorAll('#candBox select[data-ci]').forEach(sel=>{ const k=sel.value; if(!k)return; const c=pdfCandidates[+sel.dataset.ci]; if(k==='aliquotaSimplesInf')l[k]=c.raw; else l[k]=c.val; n++; }); if(!n){ toast('Nenhum campo mapeado.','err'); return; }
+  if(!await persistirLancamento(e,state.ano,state.mes)) return;
+  toast(n+' valor(es) aplicado(s) a '+MESES[state.mes]+'/'+state.ano+' ✓','ok'); setView('lancamento'); }
 function toggleRaw(){ const c=$('#rawCard'); const show=c.style.display==='none'; c.style.display=show?'block':'none'; if(show)$('#rawText').textContent=lastRaw; }
 
 /* ============================ INIT ============================ */
 // FASE 04 — nada é renderizado antes de authInit decidir se há sessão. Não
 // existe caminho que chegue à tela do app sem passar por aqui.
-load(); instalarDelegacao(); authInit();
-window.addEventListener('beforeunload',()=>{ if(dirty){ collectLancInto(); save(); } });
+// FASE 05 — `load()` saiu daqui: não há mais base local para carregar antes
+// do login. Quem hidrata é `bootApp`, DEPOIS de a sessão ser válida —
+// buscar dado antes disso só produziria 401.
+instalarDelegacao(); authInit();
+// 5.9: flush na saída. `visibilitychange` cobre fechar aba, trocar de aba,
+// minimizar e bloquear a tela do celular — casos em que `beforeunload` não
+// dispara. O `beforeunload` fica só para o aviso do navegador.
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushPendente(); });
+window.addEventListener('beforeunload',(ev)=>{
+  flushPendente();
+  if(dirty){ ev.preventDefault(); ev.returnValue=''; }
+});

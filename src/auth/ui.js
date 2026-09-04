@@ -41,6 +41,17 @@ function msgAuth(id, texto, tipo) {
   const cor = tipo === 'err' ? '#dc2626' : tipo === 'ok' ? '#059669' : '#64748b';
   el.innerHTML = '<span style="color:' + cor + '">' + esc(texto) + '</span>';
 }
+/* FASE 05 — a hidratação leva um instante perceptível com a base do
+   escritório. Sem aviso, a tela fica parada e a pessoa clica de novo. */
+function mostrarCarregando(texto) {
+  pintarAuth(
+    logoAuth() +
+      '<div class="authttl">DIAGNÓSTICO CONCEITO</div>' +
+      '<div class="authsub">' +
+      esc(texto || 'Carregando...') +
+      '</div>',
+  );
+}
 function logoAuth() {
   return '<svg viewBox="0 0 156 116" style="width:96px;height:auto;margin:0 auto 6px;display:block"><use href="#conceitoLogo"/></svg>';
 }
@@ -89,11 +100,36 @@ async function authInit() {
     showLogin(r.erro);
     return;
   }
-  bootApp(r.user);
+  await bootApp(r.user);
 }
 
-function bootApp(u) {
+async function bootApp(u) {
   AUTH = { id: u.id, nome: u.nome, email: u.email, papel: u.papel };
+
+  /* FASE 05 — os dados vêm do servidor, e só DEPOIS de a sessão ser válida:
+     buscar antes disso só produziria 401. Enquanto carrega, a tela de auth
+     continua na frente — é melhor do que mostrar um app vazio que se
+     preenche sozinho meio segundo depois. */
+  mostrarCarregando('Carregando os dados do escritório...');
+  try {
+    await hidratarBase();
+  } catch (e) {
+    console.error('[dados] hidratação', e);
+    showLogin(
+      'Entramos na sua conta, mas não foi possível carregar os dados: ' +
+        (e && e.message ? e.message : 'erro desconhecido') +
+        ' Tente de novo.',
+    );
+    AUTH = { id: null, nome: null, email: null, papel: null };
+    await signOut();
+    return;
+  }
+
+  /* O ponto de retorno do backup era da época em que a base vivia neste
+     navegador. Ele não desfaz nada no servidor — e deixá-lo lá só ocupa
+     espaço e confunde quem for depurar. */
+  descartarSnapshot();
+
   fecharAuth();
   marcarAtividade();
   if (!navPermitido(state.nav)) state.nav = 'cad-empresas';
@@ -137,6 +173,11 @@ async function logout(aviso) {
   pararVigilancia();
   await signOut();
   AUTH = { id: null, nome: null, email: null, papel: null };
+  /* FASE 05 — a base em memória é dado do escritório, não do navegador. Sai
+     junto com a sessão: quem entrar depois carrega a sua. */
+  db = { empresas: [], config: { impostos: [] } };
+  invalidarTributos();
+  limparDirty();
   /* A variante não conhecia `state.comp` nem `state.view`: sair e entrar como
      outra pessoa deixava a tela na competência de quem saiu. */
   state.empId = null;

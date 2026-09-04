@@ -20,7 +20,7 @@ const G_SECURITY = ro([
 ]);
 const G_AUTH_SESSION = {
   ...ro([
-    'SENHA_MIN', 'INATIVIDADE_MS', 'PAPEIS', 'configApp', 'configValida', 'cliente',
+    'SENHA_MIN', 'INATIVIDADE_MS', 'PAPEIS', 'cliente',
     'traduzErro', 'getSession', 'signIn', 'signOut', 'requestPasswordReset',
     'updatePassword', 'senhaFraca', 'currentUser', 'marcarAtividade',
     'vigiarInatividade', 'pararVigilancia',
@@ -28,6 +28,23 @@ const G_AUTH_SESSION = {
   AUTH: 'writable',
 };
 const G_AUTH_GUARD = ro(['can', 'navPermitido', 'exigir']);
+// FASE 05 — a camada de dados. Mesma lógica: o build junta tudo num escopo.
+const G_DATA_CLIENT = ro([
+  'STORAGE_SESSAO', 'configApp', 'configValida', 'supaCliente',
+  'ErroDados', 'ErroConflito', 'traduzErroDados', 'exigirOk',
+]);
+const G_DATA_MAPPER = ro([
+  'compChave', 'compDeChave', 'ehUUID', 'empresaToRow', 'rowToEmpresa',
+  'formatoDoRegime', 'camposNumericos', 'lancamentoToRow', 'rowToLancamento',
+  'rowToLancamentoEntrada',
+]);
+const G_DATA_ICMS = ro(['apurarICMSAno', 'anosComLancamento', 'apurarICMSEmpresa', 'aplicarApuracaoICMSEmMemoria']);
+const G_DATA_REPO = ro([
+  'novoId', 'listarEmpresas', 'obterEmpresa', 'salvarEmpresa', 'excluirEmpresa',
+  'restaurarEmpresa', 'listarLancamentos', 'listarTodosLancamentos', 'salvarLancamento',
+  'excluirLancamento', 'listarTributos', 'invalidarTributos', 'salvarTributos', 'carregarBase',
+]);
+const G_DATA = { ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_ICMS, ...G_DATA_REPO };
 const G_AUTH_UI = ro([
   'authInit', 'bootApp', 'authBadge', 'logout', 'sincronizarCampoUsuario', 'showLogin',
   'showEsqueci', 'showNovaSenha', 'showErroConfig', 'doLogin', 'doEsqueci', 'doNovaSenha',
@@ -72,12 +89,14 @@ export default [
   },
   {
     files: ['src/app.js'],
-    languageOptions: { globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_AUTH_UI } },
+    languageOptions: {
+      globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_AUTH_UI, ...G_DATA },
+    },
   },
   {
     files: ['src/auth/session.js'],
     // Chama `logout` no fim do relógio de inatividade — quem desmonta a tela é a UI.
-    languageOptions: { globals: { supabase: 'readonly', ...ro(['logout']) } },
+    languageOptions: { globals: { supabase: 'readonly', ...G_DATA_CLIENT, ...ro(['logout']) } },
   },
   {
     files: ['src/auth/guard.js'],
@@ -86,7 +105,21 @@ export default [
   {
     files: ['src/auth/ui.js'],
     languageOptions: {
-      globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_APP },
+      globals: { ...G_SECURITY, ...G_AUTH_SESSION, ...G_AUTH_GUARD, ...G_APP, ...G_DATA },
+    },
+  },
+  {
+    files: ['src/data/client.js'],
+    languageOptions: { globals: { supabase: 'readonly' } },
+  },
+  {
+    files: ['src/data/icms.js'],
+    languageOptions: { globals: { ...G_DATA_MAPPER } },
+  },
+  {
+    files: ['src/data/repo.js'],
+    languageOptions: {
+      globals: { ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_ICMS, ...G_AUTH_SESSION },
     },
   },
   {

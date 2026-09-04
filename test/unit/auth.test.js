@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { carregar } from '../helpers/carregar.mjs';
 
 const avisos = [];
-const app = carregar(['src/auth/session.js', 'src/auth/guard.js'], {
+const app = carregar(['src/data/client.js', 'src/auth/session.js', 'src/auth/guard.js'], {
   window: {},
   setTimeout,
   clearTimeout,

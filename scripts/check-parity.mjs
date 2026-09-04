@@ -49,20 +49,34 @@ function desviosDeclarados() {
   const removidas = new Map();
   let onclickDelta = 0;
   const fases = [];
-  for (const [num, fase] of Object.entries(bruto.fases || {})) {
+  /* A ordem das fases importa: uma fase pode revogar a adição de outra. */
+  const ordenadas = Object.entries(bruto.fases || {}).sort(([a], [b]) => a.localeCompare(b));
+  for (const [num, fase] of ordenadas) {
     fases.push(`${num} ${fase.titulo || ''}`.trim());
     for (const f of fase.funcoesAdicionadas || []) adicionadas.set(f.nome, f.motivo);
     for (const f of fase.funcoesRemovidas || []) removidas.set(f.nome, f.motivo);
+    /* Função que uma fase anterior ACRESCENTOU e esta fase tirou. Não é
+       `funcoesRemovidas` — aquilo é para função da entrega ORIGINAL. Sem esta
+       terceira categoria, o registro teria de mentir sobre uma das duas. */
+    for (const f of fase.funcoesAdicionadasRevogadas || []) adicionadas.delete(f.nome);
     onclickDelta += fase.onclickDelta || 0;
   }
   return { adicionadas, removidas, onclickDelta, fases };
 }
 
-/** Bloco de script da aplicação: o único que contém a chave do localStorage. */
+/**
+ * Bloco de script da aplicação.
+ *
+ * O marcador era a chave do localStorage (`diagnosticoSimplesDB_v1`). Ela
+ * saiu do app na fase 05, quando o servidor virou a fonte da verdade — o
+ * detector passou a achar o bloco por acidente, pela chave do snapshot de
+ * backup. Marcador agora é `impostosCalc`, que é regra de cálculo: existe no
+ * original, existe no build, e não some sem que alguém perceba.
+ */
 function extrairApp(html) {
   const blocos = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-  const app = blocos.find((b) => b.includes('diagnosticoSimplesDB_v1'));
-  if (!app) throw new Error('bloco da aplicação não encontrado (chave DB_KEY ausente)');
+  const app = blocos.find((b) => /function\s+impostosCalc\s*\(/.test(b));
+  if (!app) throw new Error('bloco da aplicação não encontrado (impostosCalc ausente)');
   return app;
 }
 

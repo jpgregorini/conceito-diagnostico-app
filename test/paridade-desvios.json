@@ -290,6 +290,273 @@
       ],
       "onclickDelta": 0,
       "onclickMotivo": "Nenhum handler inline novo. As telas de auth e a de usuários usam data-act/data-enter, a delegação instalada na fase 02. Os dois onclick de fechamento continuam existindo no fonte — passaram a ser emitidos condicionalmente por can('fechar')."
+    },
+    "05": {
+      "titulo": "Camada de dados",
+      "funcoesAdicionadas": [
+        {
+          "nome": "supaCliente",
+          "motivo": "5.1 — constrói o ÚNICO cliente Supabase; auth e dados usam o mesmo"
+        },
+        {
+          "nome": "traduzErroDados",
+          "motivo": "5.1 — erro de rede e de RLS viram mensagem de domínio em português"
+        },
+        {
+          "nome": "exigirOk",
+          "motivo": "5.1 — envelopa {data,error} do supabase-js; nenhum erro é engolido"
+        },
+        {
+          "nome": "compChave",
+          "motivo": "5.2 — mês 0-based → chave 'AAAA-MM' 1-based, num lugar só"
+        },
+        {
+          "nome": "compDeChave",
+          "motivo": "5.2 — o caminho inverso; devolve null em chave malformada"
+        },
+        {
+          "nome": "ehUUID",
+          "motivo": "5.4 — rejeita id legado do C3 antes do round-trip"
+        },
+        {
+          "nome": "empresaToRow",
+          "motivo": "5.2 — empresa → linha, com lista explícita do que NÃO vai no jsonb"
+        },
+        {
+          "nome": "rowToEmpresa",
+          "motivo": "5.2 — linha → empresa; coluna vence jsonb de mesmo nome"
+        },
+        {
+          "nome": "formatoDoRegime",
+          "motivo": "5.2 — o formato do lançamento vem do regime da empresa, nunca do conteúdo"
+        },
+        {
+          "nome": "camposNumericos",
+          "motivo": "5.2 — campos numéricos por formato, para normalizar sem adivinhar"
+        },
+        {
+          "nome": "lancamentoToRow",
+          "motivo": "5.2 — lançamento → linha; descarta os derivados de ICMS"
+        },
+        {
+          "nome": "rowToLancamento",
+          "motivo": "5.2 — linha → lançamento; remonta fechamento e preserva a trilha"
+        },
+        {
+          "nome": "rowToLancamentoEntrada",
+          "motivo": "5.2 — devolve já com a chave do app, para montar empresa.lancamentos"
+        },
+        {
+          "nome": "apurarICMSAno",
+          "motivo": "5.8 — apuração de um ano, pura; substitui o miolo de recalcSaldoICMS"
+        },
+        {
+          "nome": "anosComLancamento",
+          "motivo": "5.8 — anos em ordem crescente; o encadeamento entre anos depende disso"
+        },
+        {
+          "nome": "apurarICMSEmpresa",
+          "motivo": "5.8 — encadeia os anos para a regra 'janeiro lê dezembro anterior'"
+        },
+        {
+          "nome": "aplicarApuracaoICMSEmMemoria",
+          "motivo": "5.8 — ponte que escreve os derivados em memória, e só em memória"
+        },
+        {
+          "nome": "tabela",
+          "motivo": "5.3 — único ponto com supa.from()"
+        },
+        {
+          "nome": "lerPaginado",
+          "motivo": "5.3 — o PostgREST corta em 1000 linhas, e o corte seria silencioso"
+        },
+        {
+          "nome": "exigirUUID",
+          "motivo": "5.4 — id fora do formato vira mensagem que diz o que fazer"
+        },
+        {
+          "nome": "novoId",
+          "motivo": "5.4 — crypto.randomUUID no lugar de 'e'+base36"
+        },
+        {
+          "nome": "exigirUmaLinha",
+          "motivo": "5.6 — zero linhas afetadas num UPDATE versionado = conflito"
+        },
+        {
+          "nome": "listarEmpresas",
+          "motivo": "5.3 — SELECT de empresas vivas"
+        },
+        {
+          "nome": "obterEmpresa",
+          "motivo": "5.3 — uma empresa por id"
+        },
+        {
+          "nome": "salvarEmpresa",
+          "motivo": "5.3 — insert/update de UMA empresa, com trava otimista"
+        },
+        {
+          "nome": "excluirEmpresa",
+          "motivo": "5.5 — marca excluido_em na empresa e nos lançamentos"
+        },
+        {
+          "nome": "restaurarEmpresa",
+          "motivo": "5.5 — desfaz a exclusão; só admin enxerga linha excluída"
+        },
+        {
+          "nome": "listarLancamentos",
+          "motivo": "5.3 — lançamentos de uma empresa (e de um ano, se pedido)"
+        },
+        {
+          "nome": "listarTodosLancamentos",
+          "motivo": "5.3 — consulta única da hidratação, paginada"
+        },
+        {
+          "nome": "lancamentoVazio",
+          "motivo": "5.3 — mês materializado só para exibir saldo não vira linha no banco"
+        },
+        {
+          "nome": "salvarLancamento",
+          "motivo": "5.3 — insert/update de UMA competência, com trava otimista"
+        },
+        {
+          "nome": "excluirLancamento",
+          "motivo": "5.5 — soft delete de lançamento"
+        },
+        {
+          "nome": "listarTributos",
+          "motivo": "5.7 — alíquotas vigentes, com cache por sessão"
+        },
+        {
+          "nome": "invalidarTributos",
+          "motivo": "5.7 — derruba o cache ao salvar"
+        },
+        {
+          "nome": "salvarTributos",
+          "motivo": "5.7 — encerra a vigência anterior em vez de sobrescrever o passado"
+        },
+        {
+          "nome": "carregarBase",
+          "motivo": "5.3 — hidrata empresas + lançamentos + alíquotas em três requests"
+        },
+        {
+          "nome": "hidratarBase",
+          "motivo": "5.10 — substitui load(); o servidor é a fonte da verdade"
+        },
+        {
+          "nome": "anosDeLancamento",
+          "motivo": "5.10 — anos da empresa via compDeChave, no lugar do slice(0,4)"
+        },
+        {
+          "nome": "gravarComAviso",
+          "motivo": "5.10 — único caminho de escrita; separa sucesso, conflito e erro"
+        },
+        {
+          "nome": "avisarConflito",
+          "motivo": "5.6 — modal de edição concorrente, com opção de recarregar"
+        },
+        {
+          "nome": "recarregarDoServidor",
+          "motivo": "5.6 — recarrega a base depois de um conflito"
+        },
+        {
+          "nome": "persistirEmpresa",
+          "motivo": "5.3 — grava uma empresa e devolve o carimbo de versão novo"
+        },
+        {
+          "nome": "persistirLancamento",
+          "motivo": "5.3 — grava uma competência"
+        },
+        {
+          "nome": "persistirCompetencias",
+          "motivo": "5.3 — grava vários meses da importação em lote, em sequência"
+        },
+        {
+          "nome": "gravarUmaCompetencia",
+          "motivo": "5.3 — miolo compartilhado das duas anteriores"
+        },
+        {
+          "nome": "rascunhoDe",
+          "motivo": "5.8 — rascunho em memória da competência aberta"
+        },
+        {
+          "nome": "lancParaTela",
+          "motivo": "5.8 — a tela lê o rascunho quando há um; senão, o dado gravado"
+        },
+        {
+          "nome": "apuracaoComRascunho",
+          "motivo": "5.8 — apura o ICMS considerando o que está sendo digitado, sem gravar"
+        },
+        {
+          "nome": "descartarRascunho",
+          "motivo": "5.8 — joga fora a edição não confirmada"
+        },
+        {
+          "nome": "contextoEdicao",
+          "motivo": "5.9 — identidade da tela em edição; é o que o dirty passa a carregar"
+        },
+        {
+          "nome": "limparDirty",
+          "motivo": "5.9 — limpa marcação e rascunho juntos"
+        },
+        {
+          "nome": "comAvisoDeSaida",
+          "motivo": "5.9 — confirmação antes de abandonar alteração não salva"
+        },
+        {
+          "nome": "setAno",
+          "motivo": "5.9 — troca de ano passa pelo aviso de saída"
+        },
+        {
+          "nome": "setMes",
+          "motivo": "5.9 — idem para mês"
+        },
+        {
+          "nome": "setComp",
+          "motivo": "5.9 — idem para competência"
+        },
+        {
+          "nome": "flushPendente",
+          "motivo": "5.9 — grava na saída SÓ se o contexto ainda for o da edição (R4)"
+        },
+        {
+          "nome": "descartarEmpresaEmBranco",
+          "motivo": "5.10 — a dedup por CNPJ passa a excluir no servidor, não só no array"
+        },
+        {
+          "nome": "mostrarCarregando",
+          "motivo": "5.10 — aviso enquanto a base do escritório é hidratada, entre o login e a primeira tela"
+        },
+        {
+          "nome": "semLancamentoReal",
+          "motivo": "5.10 — a dedup por CNPJ precisa ignorar os meses que a apuração materializa só para exibir"
+        }
+      ],
+      "funcoesRemovidas": [
+        {
+          "nome": "load",
+          "motivo": "5.10 — lia a base do localStorage. A fonte da verdade é o servidor; quem hidrata é hidratarBase(), depois do login."
+        },
+        {
+          "nome": "save",
+          "motivo": "5.10 — reescrevia a base inteira a cada gravação. Substituído por gravação por entidade (persistirEmpresa / persistirLancamento)."
+        }
+      ],
+      "funcoesAdicionadasRevogadas": [
+        {
+          "nome": "gravar",
+          "motivo": "5.10 — era o localStorage.setItem isolado pela fase 02. Não há mais gravação local de dado de negócio."
+        },
+        {
+          "nome": "aplicarBackup",
+          "motivo": "5.10 — restaurar backup pela tela substituiria a base COMPARTILHADA do escritório inteiro, sem trilha e sem desfazer. Importação de base é a fase 07, com dry-run."
+        },
+        {
+          "nome": "desfazerBackup",
+          "motivo": "5.10 — o ponto de retorno vivia no localStorage e não desfaz nada no servidor. Sem restauração pela tela, não há o que desfazer."
+        }
+      ],
+      "onclickDelta": -1,
+      "onclickMotivo": "Saiu o botão \"↺ Desfazer restauração\" do rodapé, junto com a restauração de backup pela tela. Nenhum handler inline novo: a camada de dados não tem UI própria."
     }
   }
 }

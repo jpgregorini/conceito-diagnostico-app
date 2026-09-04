@@ -33,6 +33,9 @@ const read = (rel) => readFileSync(p(rel), 'utf8');
 const FONTES_APP = [
   'src/security/escape.js',
   'src/security/backup.js',
+  // FASE 05 — data/client.js vem antes de TUDO que fala com a Supabase: é
+  // ele que constrói o cliente único, e `auth/session.js` passou a delegar.
+  'src/data/client.js',
   // FASE 04 — os três de auth vêm ANTES do app.js: as constantes de topo
   // (AUTH, PAPEIS, SENHA_MIN) precisam estar inicializadas quando a última
   // linha do app.js — `load(); instalarDelegacao(); authInit();` — executa.
@@ -40,6 +43,11 @@ const FONTES_APP = [
   'src/auth/session.js',
   'src/auth/guard.js',
   'src/auth/ui.js',
+  // FASE 05 — mapper antes de icms (usa compChave/compDeChave) e os dois
+  // antes do repo. Tudo antes do app.js, pela mesma razão do bloco acima.
+  'src/data/mapper.js',
+  'src/data/icms.js',
+  'src/data/repo.js',
   'src/app.js',
 ];
 

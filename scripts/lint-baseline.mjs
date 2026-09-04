@@ -13,9 +13,14 @@ const cabecalho = `Baseline de lint
 Gerado por: npm run lint:baseline
 
 Erros esperados — todos vindos da entrega original, mapeados na fase 01:
-  3 no-shadow · 'db' dentro de recalcSaldoICMS e 'inp' em dois pontos.
+  2 no-shadow · 'inp' em dois pontos.
 
-Qualquer erro além desses três foi introduzido por uma fase e precisa ser
+Eram 3 até a fase 04. O terceiro era o 'const db' dentro de recalcSaldoICMS —
+o erro que motivou ligar o lint na fase 01. Ele sumiu na fase 05: a apuração
+de ICMS virou função pura em src/data/icms.js e não tem mais variável local
+sombreando a base.
+
+Qualquer erro além desses dois foi introduzido por uma fase e precisa ser
 tratado, não registrado.
 
 Os avisos "defined but never used" são FALSOS POSITIVOS: as funções são

@@ -15,8 +15,12 @@
    ninguém de chamar a API.
    ============================================================ */
 
-/* Ações que só o admin faz. Tudo que não está aqui, analista também faz. */
-const ACOES_ADMIN = ['usuarios'];
+/* Ações que só o admin faz. Tudo que não está aqui, analista também faz.
+   `tributos` entrou na fase 05 (A1): alterar uma alíquota muda o DRE de
+   TODAS as empresas de uma vez — não é operação de rotina de analista. A
+   RLS (`config_tributos_write`) é quem decide de verdade; aqui é só para o
+   analista não digitar a tabela inteira antes de descobrir. */
+const ACOES_ADMIN = ['usuarios', 'tributos'];
 
 /* Navegações restritas. Chave = `state.nav`. */
 const NAV_ADMIN = ['usuarios'];

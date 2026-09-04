@@ -2,9 +2,14 @@ Baseline de lint
 Gerado por: npm run lint:baseline
 
 Erros esperados — todos vindos da entrega original, mapeados na fase 01:
-  3 no-shadow · 'db' dentro de recalcSaldoICMS e 'inp' em dois pontos.
+  2 no-shadow · 'inp' em dois pontos.
 
-Qualquer erro além desses três foi introduzido por uma fase e precisa ser
+Eram 3 até a fase 04. O terceiro era o 'const db' dentro de recalcSaldoICMS —
+o erro que motivou ligar o lint na fase 01. Ele sumiu na fase 05: a apuração
+de ICMS virou função pura em src/data/icms.js e não tem mais variável local
+sombreando a base.
+
+Qualquer erro além desses dois foi introduzido por uma fase e precisa ser
 tratado, não registrado.
 
 Os avisos "defined but never used" são FALSOS POSITIVOS: as funções são
@@ -13,59 +18,116 @@ e o ESLint não enxerga nenhum dos dois.
 
 
 /Users/jpgregorini/code/Diagnostico Conceito - App/src/app.js
-     2:218  warning  'e' is defined but never used                                       no-unused-vars
-   223:10   warning  'toggleNavGroup' is defined but never used                          no-unused-vars
-   225:10   warning  'goNav' is defined but never used                                   no-unused-vars
-   230:10   warning  'voltarLista' is defined but never used                             no-unused-vars
-   267:10   warning  'setUsuario' is defined but never used                              no-unused-vars
-   282:10   warning  'setFiltro' is defined but never used                               no-unused-vars
-   315:10   warning  'setDiagBusca' is defined but never used                            no-unused-vars
-   338:7    warning  'DR_CUSTOS' is assigned a value but never used                      no-unused-vars
-   357:11   error    'db' is already declared in the upper scope on line 10 column 5     no-shadow
-   422:10   warning  'toggleFechamentoComp' is defined but never used                    no-unused-vars
-   433:7    warning  'DR_CRED' is assigned a value but never used                        no-unused-vars
-   499:10   warning  'drRecalc' is defined but never used                                no-unused-vars
-   509:10   warning  'drSalvar' is defined but never used                                no-unused-vars
-   565:10   warning  'addImposto' is defined but never used                              no-unused-vars
-   566:10   warning  'rmImposto' is defined but never used                               no-unused-vars
-   567:10   warning  'salvarImpostos' is defined but never used                          no-unused-vars
-   584:10   warning  'toggleFechamento' is defined but never used                        no-unused-vars
-   591:10   warning  'verLogFechamento' is defined but never used                        no-unused-vars
-   597:10   warning  'setG' is defined but never used                                    no-unused-vars
-   631:10   warning  'dreLinha' is defined but never used                                no-unused-vars
-   632:10   warning  'dreWM' is defined but never used                                   no-unused-vars
-   684:38   warning  'reg' is assigned a value but never used                            no-unused-vars
-   709:10   warning  'drOutraOp' is defined but never used                               no-unused-vars
-   729:10   warning  'imprimirDRE' is defined but never used                             no-unused-vars
-   730:16   warning  'copiarDRE' is defined but never used                               no-unused-vars
-   738:13   warning  'err' is defined but never used                                     no-unused-vars
-   862:27   warning  'markDirty' is defined but never used                               no-unused-vars
-   863:10   warning  'addBanco' is defined but never used                                no-unused-vars
-   864:10   warning  'rmBanco' is defined but never used                                 no-unused-vars
-   868:10   warning  'saveLanc' is defined but never used                                no-unused-vars
-   940:10   warning  'addSocio' is defined but never used                                no-unused-vars
-   941:10   warning  'rmSocio' is defined but never used                                 no-unused-vars
-   942:10   warning  'saveCad' is defined but never used                                 no-unused-vars
-   942:225  error    'inp' is already declared in the upper scope on line 839 column 10  no-shadow
-   974:121  warning  'e' is defined but never used                                       no-unused-vars
-   978:16   warning  'doBuscarCNPJ' is defined but never used                            no-unused-vars
-   980:9    error    'inp' is already declared in the upper scope on line 839 column 10  no-shadow
-   994:10   warning  'irParaEditar' is defined but never used                            no-unused-vars
-   994:34   warning  'e' is assigned a value but never used                              no-unused-vars
-   996:10   warning  'newEmpresa' is defined but never used                              no-unused-vars
-   997:10   warning  'newEmpresaPDF' is defined but never used                           no-unused-vars
-   998:10   warning  'newEmpresaCNPJ' is defined but never used                          no-unused-vars
-  1000:10   warning  'delEmpresa' is defined but never used                              no-unused-vars
-  1008:278  warning  'err' is defined but never used                                     no-unused-vars
-  1056:10   warning  'showRawCad' is defined but never used                              no-unused-vars
-  1351:10   warning  'exportBackup' is defined but never used                            no-unused-vars
-  1362:10   warning  'importBackup' is defined but never used                            no-unused-vars
-  1406:10   warning  'desfazerBackup' is defined but never used                          no-unused-vars
-  1419:10   warning  'exportCSV' is defined but never used                               no-unused-vars
-  1454:12   warning  'err' is defined but never used                                     no-unused-vars
-  1487:10   warning  'applyDoc' is defined but never used                                no-unused-vars
-  1506:10   warning  'applyCandidates' is defined but never used                         no-unused-vars
-  1507:10   warning  'toggleRaw' is defined but never used                               no-unused-vars
+     2:218  warning  'e' is defined but never used                                        no-unused-vars
+   342:10   warning  'toggleNavGroup' is defined but never used                           no-unused-vars
+   351:10   warning  'goNav' is defined but never used                                    no-unused-vars
+   356:10   warning  'voltarLista' is defined but never used                              no-unused-vars
+   415:10   warning  'setFiltro' is defined but never used                                no-unused-vars
+   448:10   warning  'setDiagBusca' is defined but never used                             no-unused-vars
+   471:7    warning  'DR_CUSTOS' is assigned a value but never used                       no-unused-vars
+   544:10   warning  'toggleFechamentoComp' is defined but never used                     no-unused-vars
+   559:7    warning  'DR_CRED' is assigned a value but never used                         no-unused-vars
+   655:10   warning  'drRecalc' is defined but never used                                 no-unused-vars
+   671:16   warning  'drSalvar' is defined but never used                                 no-unused-vars
+   732:10   warning  'addImposto' is defined but never used                               no-unused-vars
+   733:10   warning  'rmImposto' is defined but never used                                no-unused-vars
+   738:16   warning  'salvarImpostos' is defined but never used                           no-unused-vars
+   765:10   warning  'toggleFechamento' is defined but never used                         no-unused-vars
+   775:10   warning  'verLogFechamento' is defined but never used                         no-unused-vars
+   781:10   warning  'setG' is defined but never used                                     no-unused-vars
+   815:10   warning  'dreLinha' is defined but never used                                 no-unused-vars
+   816:10   warning  'dreWM' is defined but never used                                    no-unused-vars
+   868:38   warning  'reg' is assigned a value but never used                             no-unused-vars
+   893:10   warning  'drOutraOp' is defined but never used                                no-unused-vars
+   913:10   warning  'imprimirDRE' is defined but never used                              no-unused-vars
+   914:16   warning  'copiarDRE' is defined but never used                                no-unused-vars
+   922:13   warning  'err' is defined but never used                                      no-unused-vars
+  1067:10   warning  'setAno' is defined but never used                                   no-unused-vars
+  1068:10   warning  'setMes' is defined but never used                                   no-unused-vars
+  1069:10   warning  'setComp' is defined but never used                                  no-unused-vars
+  1079:10   warning  'addBanco' is defined but never used                                 no-unused-vars
+  1080:10   warning  'rmBanco' is defined but never used                                  no-unused-vars
+  1084:16   warning  'saveLanc' is defined but never used                                 no-unused-vars
+  1159:10   warning  'addSocio' is defined but never used                                 no-unused-vars
+  1160:10   warning  'rmSocio' is defined but never used                                  no-unused-vars
+  1161:16   warning  'saveCad' is defined but never used                                  no-unused-vars
+  1161:231  error    'inp' is already declared in the upper scope on line 1023 column 10  no-shadow
+  1195:121  warning  'e' is defined but never used                                        no-unused-vars
+  1199:16   warning  'doBuscarCNPJ' is defined but never used                             no-unused-vars
+  1201:9    error    'inp' is already declared in the upper scope on line 1023 column 10  no-shadow
+  1226:10   warning  'irParaEditar' is defined but never used                             no-unused-vars
+  1226:34   warning  'e' is assigned a value but never used                               no-unused-vars
+  1235:10   warning  'newEmpresa' is defined but never used                               no-unused-vars
+  1236:10   warning  'newEmpresaPDF' is defined but never used                            no-unused-vars
+  1237:10   warning  'newEmpresaCNPJ' is defined but never used                           no-unused-vars
+  1244:10   warning  'delEmpresa' is defined but never used                               no-unused-vars
+  1313:10   warning  'showRawCad' is defined but never used                               no-unused-vars
+  1608:10   warning  'exportBackup' is defined but never used                             no-unused-vars
+  1619:10   warning  'importBackup' is defined but never used                             no-unused-vars
+  1671:10   warning  'exportCSV' is defined but never used                                no-unused-vars
+  1707:12   warning  'err' is defined but never used                                      no-unused-vars
+  1741:16   warning  'applyDoc' is defined but never used                                 no-unused-vars
+  1761:16   warning  'applyCandidates' is defined but never used                          no-unused-vars
+  1764:10   warning  'toggleRaw' is defined but never used                                no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/auth/guard.js
+  32:10  warning  'navPermitido' is defined but never used  no-unused-vars
+  39:10  warning  'exigir' is defined but never used        no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/auth/session.js
+   20:7   warning  'PAPEIS' is assigned a value but never used       no-unused-vars
+   83:16  warning  'getSession' is defined but never used            no-unused-vars
+   94:16  warning  'signIn' is defined but never used                no-unused-vars
+  105:16  warning  'signOut' is defined but never used               no-unused-vars
+  120:16  warning  'requestPasswordReset' is defined but never used  no-unused-vars
+  133:16  warning  'updatePassword' is defined but never used        no-unused-vars
+  153:16  warning  'currentUser' is defined but never used           no-unused-vars
+  189:10  warning  'vigiarInatividade' is defined but never used     no-unused-vars
+  194:10  warning  'pararVigilancia' is defined but never used       no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/auth/ui.js
+   51:16  warning  'authInit' is defined but never used           no-unused-vars
+  179:10  warning  'showEsqueci' is defined but never used        no-unused-vars
+  232:10  warning  'pintarForca' is defined but never used        no-unused-vars
+  246:16  warning  'doLogin' is defined but never used            no-unused-vars
+  268:16  warning  'doEsqueci' is defined but never used          no-unused-vars
+  287:16  warning  'doNovaSenha' is defined but never used        no-unused-vars
+  320:10  warning  'abrirTrocarSenha' is defined but never used   no-unused-vars
+  333:16  warning  'doTrocarSenha' is defined but never used      no-unused-vars
+  363:10  warning  'viewUsuarios' is defined but never used       no-unused-vars
+  431:10  warning  'novoUsuario' is defined but never used        no-unused-vars
+  443:16  warning  'salvarNovoUsuario' is defined but never used  no-unused-vars
+  467:10  warning  'mudarPapel' is defined but never used         no-unused-vars
+  479:10  warning  'mudarAtivo' is defined but never used         no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/data/client.js
+   31:10  warning  'configValida' is defined but never used  no-unused-vars
+   36:10  warning  'supaCliente' is defined but never used   no-unused-vars
+   69:7   warning  'ErroConflito' is defined but never used  no-unused-vars
+  120:10  warning  'exigirOk' is defined but never used      no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/data/icms.js
+  166:10  warning  'aplicarApuracaoICMSEmMemoria' is defined but never used  no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/data/mapper.js
+   38:10  warning  'compDeChave' is defined but never used             no-unused-vars
+   54:10  warning  'ehUUID' is defined but never used                  no-unused-vars
+  102:10  warning  'empresaToRow' is defined but never used            no-unused-vars
+  134:10  warning  'rowToEmpresa' is defined but never used            no-unused-vars
+  236:10  warning  'lancamentoToRow' is defined but never used         no-unused-vars
+  300:10  warning  'rowToLancamentoEntrada' is defined but never used  no-unused-vars
+
+/Users/jpgregorini/code/Diagnostico Conceito - App/src/data/repo.js
+   72:10  warning  'novoId' is defined but never used             no-unused-vars
+   96:16  warning  'obterEmpresa' is defined but never used       no-unused-vars
+  113:16  warning  'salvarEmpresa' is defined but never used      no-unused-vars
+  142:16  warning  'excluirEmpresa' is defined but never used     no-unused-vars
+  163:16  warning  'restaurarEmpresa' is defined but never used   no-unused-vars
+  179:16  warning  'listarLancamentos' is defined but never used  no-unused-vars
+  223:16  warning  'salvarLancamento' is defined but never used   no-unused-vars
+  248:16  warning  'excluirLancamento' is defined but never used  no-unused-vars
+  289:16  warning  'salvarTributos' is defined but never used     no-unused-vars
+  348:16  warning  'carregarBase' is defined but never used       no-unused-vars
 
 /Users/jpgregorini/code/Diagnostico Conceito - App/src/security/backup.js
    58:10  warning  'tamanhoAceitavel' is defined but never used          no-unused-vars
@@ -78,5 +140,5 @@ e o ESLint não enxerga nenhum dos dois.
 /Users/jpgregorini/code/Diagnostico Conceito - App/src/security/escape.js
   33:10  warning  'escAttr' is defined but never used  no-unused-vars
 
-✖ 60 problems (3 errors, 57 warnings)
+✖ 103 problems (2 errors, 101 warnings)
 

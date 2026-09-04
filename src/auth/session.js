@@ -17,47 +17,23 @@ const SENHA_MIN = 10;
    confirmação com o cliente é item de handoff da fase 09. */
 const INATIVIDADE_MS = 60 * 60 * 1000;
 
-/* Chave própria de storage. O padrão do supabase-js é derivado da URL do
-   projeto; fixar aqui torna explícito o que precisa sumir no logout. */
-const STORAGE_SESSAO = 'diag_auth_v1';
-
 const PAPEIS = { admin: 'Administrador', analista: 'Analista' };
 
 /* Identidade do usuário logado. Único ponto de verdade sobre quem está no
    sistema — `db.config.usuario` deixou de ser (4.6). */
 let AUTH = { id: null, nome: null, email: null, papel: null };
 
-let supa = null;
 let inatividadeT = null;
 
-/* ---------- Configuração vinda do build ---------- */
-/* `window.__DIAG_CONFIG__` é injetado por scripts/build.mjs a partir das
-   variáveis de ambiente. NÃO existe valor padrão e NÃO existe fallback para
-   modo local: um app sem config é um app que não deve rodar (4.1). */
-function configApp() {
-  return window.__DIAG_CONFIG__ || {};
-}
-function configValida() {
-  const c = configApp();
-  return !!(c.supabaseUrl && c.supabaseKey && window.supabase && window.supabase.createClient);
-}
+/* ---------- Cliente ---------- */
+/* FASE 05 · 5.1 — a construção do cliente, a leitura da config e a chave de
+   storage mudaram para `src/data/client.js`: a camada de dados precisa do
+   MESMO cliente, e um segundo `createClient` sobre a mesma URL manteria uma
+   segunda cópia do token, que ficaria para trás no refresh.
+   `cliente()` continua existindo porque é o nome que este arquivo usa em
+   dez lugares — e porque a fachada de auth não deve saber de transporte. */
 function cliente() {
-  if (!supa) {
-    const c = configApp();
-    supa = window.supabase.createClient(c.supabaseUrl, c.supabaseKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        /* Consome o fragmento do link de recuperação de senha e limpa a URL.
-           Quem detecta que ERA uma recuperação é o authInit, que olha o hash
-           ANTES de o cliente existir. */
-        detectSessionInUrl: true,
-        storageKey: STORAGE_SESSAO,
-        flowType: 'implicit',
-      },
-    });
-  }
-  return supa;
+  return supaCliente();
 }
 
 /* ---------- Tradução de erro ---------- */
