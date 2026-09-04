@@ -1,0 +1,17 @@
+{
+  "_o_que_e_isto": "Backup com o payload do C4. O id sai da string JS pela aspa simples e, no app original, virava código executado ao clicar na linha da empresa. O validador tem de reprovar antes de db=d.",
+  "empresas": [
+    {
+      "id": "x');alert(document.domain);//",
+      "codigo": "001",
+      "razaoSocial": "EMPRESA ISCA LTDA",
+      "cnpj": "11222333000181",
+      "lancamentos": {}
+    },
+    {
+      "id": "y\" onmouseover=\"alert(1)",
+      "razaoSocial": "<img src=x onerror=alert(2)>",
+      "lancamentos": {}
+    }
+  ]
+}

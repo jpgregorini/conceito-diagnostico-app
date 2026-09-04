@@ -15,6 +15,7 @@
     "dev": "npm run build && node scripts/serve.mjs",
     "lint": "eslint src/",
     "lint:baseline": "node scripts/lint-baseline.mjs",
+    "test": "node --test \"test/unit/**/*.test.js\"",
     "format:check": "prettier --check \"scripts/**/*.mjs\" \"*.json\""
   },
   "devDependencies": {

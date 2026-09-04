@@ -31,8 +31,39 @@ function impostosCalc(receita, cargaPct, impostos){
   const linhas=impostos.map(imp=>({nome:imp.nome, aliquota:Number(imp.aliquota)||0, valor: base*(Number(imp.aliquota)||0)}));
   return {totalCarga, base, somaAliq, linhas, total: linhas.reduce((a,b)=>a+b.valor,0)};
 }
-function save(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); stamp(); }
-function stamp(){ document.getElementById('stamp').textContent='Salvo local · '+db.empresas.length+' empresa(s)'; }
+/* --------- 2.4 (A7): save() não pode falhar em silêncio ---------
+ * Antes: localStorage.setItem sem try/catch. Ao bater no limite (~5MB) o
+ * QuotaExceededError abortava a operação no meio do fluxo e o usuário
+ * continuava lendo "Salvo local" — acreditando ter salvo o que se perdeu.
+ * Agora o carimbo de salvo só muda DEPOIS de a gravação ter sucesso. */
+function gravar(){ localStorage.setItem(DB_KEY, JSON.stringify(db)); }
+function save(){
+  try{
+    gravar();
+  }catch(err){
+    const cheio = err && (err.name==='QuotaExceededError' || err.name==='NS_ERROR_DOM_QUOTA_REACHED' || err.code===22);
+    console.error('falha ao gravar no localStorage', err);
+    stamp(cheio ? 'NÃO SALVO — armazenamento cheio' : 'NÃO SALVO — erro ao gravar');
+    confirmModal(
+      cheio ? 'Armazenamento cheio' : 'Erro ao salvar',
+      cheio
+        ? 'Não foi possível salvar: o navegador atingiu o limite de armazenamento deste app.\n\nExporte um backup agora (botão Backup) e apague os anos antigos para liberar espaço.\n\nAté lá, as alterações desta tela NÃO estão gravadas.'
+        : 'Não foi possível gravar os dados neste navegador.\n\n'+((err&&err.message)||String(err))+'\n\nExporte um backup antes de fechar a aba.',
+      ()=>{});
+    $('#mMsg').style.whiteSpace='pre-wrap';
+    toast('Falha ao salvar — veja o aviso','err');
+    return false;
+  }
+  stamp();
+  return true;
+}
+function stamp(aviso){
+  const el=document.getElementById('stamp');
+  if(el){ el.textContent = aviso || ('Salvo local · '+db.empresas.length+' empresa(s)'); el.style.color = aviso ? '#dc2626' : ''; }
+  // 2.2: o botão de desfazer existe só enquanto houver ponto de retorno.
+  const bd=document.getElementById('btnDesfazerBackup');
+  if(bd) bd.style.display = temSnapshot() ? '' : 'none';
+}
 function uid(){ return 'e'+Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-3); }
 
 /* ============================ HELPERS ============================ */
@@ -44,11 +75,59 @@ function fmtK(n){ n=Number(n)||0; const a=Math.abs(n); if(a>=1e6)return (n/1e6).
 function parseNum(v){ if(typeof v==='number')return v; if(!v)return 0; return Number(String(v).replace(/[R$\s.]/g,'').replace(',','.'))||0; }
 function toast(msg,type){ const t=$('#toast'); t.textContent=msg; t.className='toast show '+(type||''); setTimeout(()=>t.className='toast',2800); }
 function getEmp(){ return db.empresas.find(e=>e.id===state.empId); }
+/* --------- 2.5: state.empId órfão não pode deixar a tela em branco ---------
+ * getEmp() devolve undefined quando state.empId aponta para empresa que não
+ * existe mais. Acontece pelos caminhos de deduplicação da consulta de CNPJ,
+ * que removem a empresa corrente, e por backup restaurado com id órfão.
+ * render() só testava se empId era truthy, e quatro telas desreferenciavam
+ * direto: TypeError e tela em branco. */
+function empresaAtualValida(){
+  if(!state.empId) return true;            // sem empresa selecionada é estado legítimo
+  if(getEmp()) return true;
+  state.empId=null; state.view='painel';
+  return false;
+}
 function keyMes(a,m){ return a+'-'+String(m+1).padStart(2,'0'); }
 function emptyLanc(){ const o={obs:'',estadoCompra:'',aliquotaSimplesInf:'',quantFuncionarios:0,funcionarios:0,socios:0,bancos:[]}; CUSTOS.forEach(([k])=>o[k]=0); COMPOSICAO.forEach(([k])=>o[k]=0); o.receitas=0; return o; }
 function getLanc(emp,a,m){ if(!emp.lancamentos)emp.lancamentos={}; const k=keyMes(a,m); if(!emp.lancamentos[k])emp.lancamentos[k]=emptyLanc(); return emp.lancamentos[k]; }
 function getLancRO(e,a,m){ return (e.lancamentos||{})[keyMes(a,m)]||emptyLanc(); }
-function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+/* esc() e escAttr() vivem em src/security/escape.js desde a fase 02. */
+
+/* ======================= DELEGAÇÃO DE CLIQUE (fase 02, C4) =======================
+ * Antes, o id da empresa era interpolado CRU dentro do atributo de clique:
+ *   <tr [handler inline]="abrirCadastro('${e.id}')">
+ * Um id vindo de backup restaurado saía da string pela aspa simples e do
+ * atributo pela aspa dupla, virando código executado ao clicar na linha.
+ *
+ * A correção não é escapar — é tirar o dado de dentro da string de código. O id
+ * vira `data-id`, e um listener único no <body> despacha pelo `data-act`.
+ *
+ * Consequência que precisa ficar explícita: os dois handlers inline de
+ * `event.stopPropagation()` das células de ação FORAM REMOVIDOS. Com
+ * delegação no body, eles impediriam o clique de chegar ao listener e matariam
+ * os botões. O papel deles — botão ter precedência sobre a linha — agora é do
+ * `closest()`, que encontra o `[data-act]` mais próximo do alvo.
+ */
+const ACOES_CLIQUE = {
+  abrirCadastro: (el)=> abrirCadastro(el.dataset.id),
+  abrirDiag:     (el)=> abrirDiag(el.dataset.id),
+  abrirDRE:      (el)=> abrirDRE(el.dataset.id),
+  // A tela de Gestão lia state.gAno/state.gMes dentro do próprio onclick.
+  // Continua lendo do state no momento do clique — comportamento idêntico.
+  abrirDREGestao:(el)=> abrirDRE(el.dataset.id, state.gAno, 'm'+state.gMes),
+  irParaDiag:    (el)=> irParaDiag(el.dataset.id, el.dataset.ano, el.dataset.comp),
+};
+function despachar(ev){
+  const el = ev.target.closest && ev.target.closest('[data-act]');
+  if(!el) return;
+  const acao = ACOES_CLIQUE[el.dataset.act];
+  if(!acao) return;
+  // Segunda camada: mesmo sem poder virar código, um id fora do formato não
+  // corresponde a empresa nenhuma. Ignorar o clique é melhor que seguir com lixo.
+  if(el.dataset.id!==undefined && !idValido(el.dataset.id)){ console.warn('clique ignorado: id inválido'); return; }
+  acao(el);
+}
+function instalarDelegacao(){ document.body.addEventListener('click', despachar); }
 
 /* ============================ CÁLCULOS ============================ */
 function calc(l, meta){
@@ -170,6 +249,9 @@ function renderTop(){
 }
 function render(){
   const c=$('#content');
+  // 2.5: empId órfão volta para a lista com aviso, em vez de estourar TypeError
+  // dentro de viewPainel/viewAnual/viewCadastro e deixar a tela em branco.
+  if(!empresaAtualValida()){ renderTop(); toast('A empresa selecionada não existe mais — voltando à lista.','err'); c.innerHTML=viewEmpresas(); return; }
   if(state.nav==='cad-empresas'){ c.innerHTML = state.empId ? viewCadastro() : viewEmpresas(); if(state.empId)initCadPdf(); return; }
   if(state.nav==='gestao'){ c.innerHTML=viewGestao(); return; }
   if(state.nav&&state.nav.indexOf('diag')===0){
@@ -219,12 +301,12 @@ function viewEmpresas(){
     <div class="chip c-gray ${f.ativo==='0'?'active':''}" onclick="setFiltro('ativo','0')">Inativas <span class="n">${nInat}</span></div>
   </div>
   <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>CNPJ</th><th>Status</th><th></th></tr></thead><tbody>
-    ${list.length?list.map(e=>{ const at=e.ativo!==false; return `<tr class="clik" onclick="abrirCadastro('${e.id}')">
+    ${list.length?list.map(e=>{ const at=e.ativo!==false; return `<tr class="clik" data-act="abrirCadastro" data-id="${esc(e.id)}">
       <td style="font-weight:700">${esc(e.codigo||'—')}</td>
       <td style="text-align:left"><div style="font-weight:600">${esc(e.razaoSocial||'(sem nome)')}</div><div style="font-size:11px;color:var(--muted)">${esc(e.regimeFiscal||'')}${e.responsavel?(' · '+esc(e.responsavel)):''}</div></td>
       <td>${esc(e.cnpj||'—')}</td>
       <td><span class="statusbadge ${at?'st-fechado':'st-vazio'}">${at?'Ativo':'Inativo'}</span></td>
-      <td style="text-align:center" onclick="event.stopPropagation()"><button class="btn out sm" onclick="abrirCadastro('${e.id}')">✎ Ver cadastro</button> <button class="btn sm" onclick="irParaDiag('${e.id}')">📊 Diagnóstico</button></td>
+      <td style="text-align:center"><button class="btn out sm" data-act="abrirCadastro" data-id="${esc(e.id)}">✎ Ver cadastro</button> <button class="btn sm" data-act="irParaDiag" data-id="${esc(e.id)}">📊 Diagnóstico</button></td>
     </tr>`;}).join(''):`<tr><td colspan="5" style="text-align:center;color:#94a3b8;padding:24px">Nenhuma empresa. Clique em <b>+ Nova</b>, <b>Via PDF</b> ou <b>Por CNPJ</b>.</td></tr>`}
   </tbody></table></div>`;
 }
@@ -237,7 +319,7 @@ function diagListHTML(){
     .filter(e=>!q || (e.razaoSocial||'').toLowerCase().includes(q) || (e.cnpj||'').includes(q) || String(e.codigo||'').toLowerCase().includes(q))
     .sort((a,b)=>String(a.codigo||'zzz').localeCompare(String(b.codigo||'zzz'),'pt',{numeric:true}));
   if(!list.length)return `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:24px">${db.empresas.length?'Nenhuma empresa encontrada para "'+esc(state.diagBusca)+'".':('Nenhuma empresa '+(reg==='simples'?'no Simples Nacional':'em demais regimes')+'. Cadastre em Cadastros › Empresas.')}</td></tr>`;
-  return list.map(e=>`<tr class="clik" onclick="abrirDiag('${e.id}')">
+  return list.map(e=>`<tr class="clik" data-act="abrirDiag" data-id="${esc(e.id)}">
     <td style="font-weight:700">${esc(e.codigo||'—')}</td>
     <td style="text-align:left">${esc(e.razaoSocial)}</td>
     <td>${esc(e.cnpj||'—')}</td>
@@ -334,7 +416,7 @@ function drFechamentoBar(e){
     ${!tri?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:''}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${compLabel(comp)}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st}</div></div>
-    <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} onclick="abrirDRE('${e.id}')" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
+    <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
   </div></div>`;
 }
 function toggleFechamentoComp(){ const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem}); save(); render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }
@@ -495,7 +577,7 @@ function fechamentoBar(e){
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${fechado?'FECHADO':'ABERTO'}${f.em?` <span style="font-weight:400;color:var(--muted);font-size:11px">· ${fmtDT(f.em)}${f.por?(' por '+esc(f.por)):''}</span>`:''}</div></div>
     <div style="margin-left:auto;display:flex;gap:8px">
       ${f.log&&f.log.length?`<button class="btn out sm" onclick="verLogFechamento()">Histórico</button>`:''}
-      <button class="btn sm ${fechado?'':'btn-off'}" ${fechado?'':'disabled'} onclick="abrirDRE('${e.id}')" title="${fechado?'Gerar DRE':'Feche o mês para liberar o DRE'}">📄 Gerar DRE</button>
+      <button class="btn sm ${fechado?'':'btn-off'}" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o mês para liberar o DRE'}">📄 Gerar DRE</button>
     </div>
   </div></div>`;
 }
@@ -533,7 +615,7 @@ function viewGestao(){
     <div class="chip c-gray ${state.filtro.status==='vazio'?'active':''}" onclick="setG('status','vazio')">Sem dados <span class="n">${nVaz}</span></div>
   </div>
   <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>Responsável</th><th>Status</th><th>Receita</th><th>Resultado</th><th>Fechado em</th><th></th></tr></thead><tbody>
-    ${list.length?list.map(x=>`<tr class="clik" onclick="abrirDRE('${x.e.id}',state.gAno,'m'+state.gMes)">
+    ${list.length?list.map(x=>`<tr class="clik" data-act="abrirDREGestao" data-id="${esc(x.e.id)}">
       <td style="font-weight:700">${esc(x.e.codigo||'—')}</td>
       <td style="text-align:left">${esc(x.e.razaoSocial)}</td>
       <td style="text-align:left">${esc(x.e.responsavel||'—')}</td>
@@ -541,7 +623,7 @@ function viewGestao(){
       <td>${fmtNum(x.receita)}</td>
       <td class="${x.lucro>=0?'pos':'neg'}">${fmtNum(x.lucro)}</td>
       <td style="font-size:11px">${x.f.fechado?fmtDT(x.f.em):'—'}</td>
-      <td style="text-align:center" onclick="event.stopPropagation()"><button class="btn out sm" onclick="abrirDRE('${x.e.id}',state.gAno,'m'+state.gMes)">Ver DRE</button></td>
+      <td style="text-align:center"><button class="btn out sm" data-act="abrirDREGestao" data-id="${esc(x.e.id)}">Ver DRE</button></td>
     </tr>`).join(''):`<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px">Nenhuma empresa neste filtro.</td></tr>`}
   </tbody></table></div>`;
 }
@@ -639,7 +721,7 @@ function abrirDRE(id, ano, comp){
       <div style="margin-left:auto;display:flex;gap:8px">
         <button class="btn out sm" onclick="copiarDRE()">📋 Copiar imagem</button>
         <button class="btn out sm" onclick="imprimirDRE()">🖨 Imprimir</button>
-        <button class="btn sm" onclick="irParaDiag('${e.id}',${ano},'${comp}')">Abrir no diagnóstico →</button>
+        <button class="btn sm" data-act="irParaDiag" data-id="${esc(e.id)}" data-ano="${esc(ano)}" data-comp="${esc(comp)}">Abrir no diagnóstico →</button>
       </div>
     </div>`;
   openPopup('', body);
@@ -671,6 +753,7 @@ function periodSelector(){
 /* ============================ PAINEL DO MÊS (DASHMENSAL) ============================ */
 function accumulate(e,ano,ateMes){ const acc={receitas:0,totalDesp:0,lucro:0,difRs:0}; for(let m=0;m<=ateMes;m++){ const r=calc(getLancRO(e,ano,m),e.metaComprasPct); acc.receitas+=r.receitas;acc.totalDesp+=r.totalDesp;acc.lucro+=r.lucro;acc.difRs+=r.difRs; } return acc; }
 function viewPainel(){
+  if(!getEmp()) return viewEmpresas();   // 2.5: guard defensivo
   const e=getEmp(), l=getLanc(e,state.ano,state.mes), r=calc(l,e.metaComprasPct);
   const meta=(e.metaComprasPct==null?0.5:e.metaComprasPct);
   const acc=accumulate(e,state.ano,state.mes);
@@ -719,6 +802,7 @@ function viewPainel(){
 
 /* ============================ DASHBOARD ANUAL (DASHANUAL) ============================ */
 function viewAnual(){
+  if(!getEmp()) return viewEmpresas();   // 2.5: guard defensivo
   const e=getEmp(); const rows=yearRows(e,state.ano);
   const receitas=rows.map(r=>r.receitas), despesas=rows.map(r=>r.totalDesp), lp=rows.map(r=>r.lucro);
   const simples=[...Array(12)].map((_,m)=>Number(getLancRO(e,state.ano,m).simples)||0);
@@ -807,6 +891,7 @@ function viewHistorico(){
 /* ============================ CADASTRO ============================ */
 function cfield(e,k,lab,ph,w){ return `<div class="field" ${w?`style="grid-column:span ${w}"`:''}><label>${lab}</label><input value="${esc(e[k])}" data-c="${k}" placeholder="${ph||''}"></div>`; }
 function viewCadastro(){
+  if(state.empId && !getEmp()) return viewEmpresas();   // 2.5: guard defensivo
   const e=getEmp(); const meta=(e.metaComprasPct==null?0.5:e.metaComprasPct);
   const back=state.nav==='cad-empresas'?`<div style="margin-bottom:14px"><button class="btn out sm" type="button" onclick="voltarLista()">← Voltar à lista de empresas</button></div>`:'';
   return `${back}<form id="cadForm" onsubmit="return false">
@@ -1264,8 +1349,74 @@ function docResumo(o){
 function confirmModal(title,msg,onOk){ $('#mTitle').textContent=title; $('#mMsg').textContent=msg; $('#mMsg').style.whiteSpace=''; $('#modal').classList.add('show'); const b=$('#mOk'); const nb=b.cloneNode(true); b.parentNode.replaceChild(nb,b); nb.onclick=()=>{closeModal();onOk();}; }
 function closeModal(){ $('#modal').classList.remove('show'); }
 function exportBackup(){ const blob=new Blob([JSON.stringify(db,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='diagnostico-simples-backup-'+new Date().toISOString().slice(0,10)+'.json'; a.click(); toast('Backup exportado ✓','ok'); }
-function importBackup(ev){ const f=ev.target.files[0]; if(!f)return; const rd=new FileReader(); rd.onload=()=>{ try{ const d=JSON.parse(rd.result); if(!d.empresas)throw 0; confirmModal('Restaurar backup',`Substituir os dados atuais por ${d.empresas.length} empresa(s) do arquivo?`,()=>{ db=d; migrarDB(); save(); state.empId=null; state.nav='cad-empresas'; const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); renderSideNav(); renderTop(); render(); toast('Backup restaurado ✓','ok'); }); }catch(e){ toast('Arquivo inválido.','err'); } ev.target.value=''; }; rd.readAsText(f); }
-function exportCSV(){ const e=getEmp(); const lines=[['Conta',...MESES_ABR,'TOTAL'].join(';')]; const rows=[['RECEITA','receitas'],...CUSTOS.map(([k,l])=>[l,k])]; rows.forEach(([lab,k])=>{ let tot=0; const cols=[...Array(12)].map((_,m)=>{const v=Number(getLancRO(e,state.ano,m)[k])||0;tot+=v;return fmtNum(v);}); lines.push([lab,...cols,fmtNum(tot)].join(';')); }); const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`historico-${(e.razaoSocial||'empresa').replace(/\W+/g,'_')}-${state.ano}.csv`; a.click(); toast('CSV exportado ✓','ok'); }
+/* --------- 2.2 (C4): restaurar backup deixa de ser um ato de fé ---------
+ * Antes: a única checagem era `if(!d.empresas) throw 0`, e logo em seguida
+ * `db = d` trocava a base inteira. O id vinha do arquivo e ia parar dentro de
+ * um handler inline — restaurar executava código. E não havia desfazer.
+ *
+ * Agora: limite de tamanho antes do parse, validação estrutural que diz QUAL
+ * campo reprovou, e snapshot desfazível antes de substituir. */
+function camposNumericosDoLancamento(){
+  return [...CUSTOS.map(([k])=>k), ...COMPOSICAO.map(([k])=>k), 'receitas'];
+}
+function importBackup(ev){
+  const f=ev.target.files[0]; if(!f)return;
+  const limpar=()=>{ ev.target.value=''; };
+  if(!tamanhoAceitavel(f.size)){
+    confirmModal('Arquivo grande demais', `O arquivo tem ${(f.size/1048576).toFixed(1)} MB. O limite é ${(LIMITE_BACKUP_BYTES/1048576).toFixed(0)} MB.\n\nUm backup gerado por este app não passa disso — confira se o arquivo é mesmo um backup do Diagnóstico.`, ()=>{});
+    $('#mMsg').style.whiteSpace='pre-wrap';
+    limpar(); return;
+  }
+  const rd=new FileReader();
+  rd.onload=()=>{
+    let d;
+    try{ d=JSON.parse(rd.result); }
+    catch(err){ confirmModal('Arquivo ilegível','O arquivo não é um JSON válido.\n\n'+((err&&err.message)||''),()=>{}); $('#mMsg').style.whiteSpace='pre-wrap'; limpar(); return; }
+
+    const v=validarBackup(d,{camposNumericos:camposNumericosDoLancamento()});
+    if(!v.ok){
+      confirmModal('Backup recusado', `O arquivo não foi aceito e os dados atuais continuam intactos.\n\nCampo: ${v.campo}\nMotivo: ${v.motivo}`, ()=>{});
+      $('#mMsg').style.whiteSpace='pre-wrap';
+      toast('Backup recusado — veja o campo apontado','err');
+      limpar(); return;
+    }
+
+    confirmModal('Restaurar backup',`Substituir os dados atuais por ${d.empresas.length} empresa(s) do arquivo?\n\nUm ponto de retorno é guardado antes da troca — dá para desfazer.`,()=>{
+      const snap=snapshotAntesDeRestaurar(db);
+      if(!snap.ok){
+        confirmModal('Sem ponto de retorno', `Não foi possível guardar a base atual antes de substituí-la (${snap.erro}).\n\nSe continuar, a restauração NÃO poderá ser desfeita. Exporte um backup da base atual antes.\n\nConfirmar mesmo assim?`, ()=>aplicarBackup(d,false));
+        $('#mMsg').style.whiteSpace='pre-wrap';
+        return;
+      }
+      aplicarBackup(d,true);
+    });
+    $('#mMsg').style.whiteSpace='pre-wrap';
+    limpar();
+  };
+  rd.readAsText(f);
+}
+function aplicarBackup(d, desfazivel){
+  db=d; migrarDB();
+  if(!save()) return;                    // gravação falhou: o aviso já foi dado
+  state.empId=null; state.nav='cad-empresas';
+  const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual();
+  renderSideNav(); renderTop(); render();
+  toast(desfazivel?'Backup restaurado ✓ — dá para desfazer':'Backup restaurado ✓','ok');
+}
+function desfazerBackup(){
+  const anterior=desfazerRestauracao();
+  if(!anterior){ toast('Não há ponto de retorno.','err'); return; }
+  confirmModal('Desfazer restauração', `Voltar para a base de antes da última restauração (${(anterior.empresas||[]).length} empresa(s))?`, ()=>{
+    db=anterior; migrarDB();
+    if(!save()) return;
+    descartarSnapshot();
+    stamp();   // save() carimbou ANTES do descarte; recarimbar esconde o botão Desfazer
+    state.empId=null; state.nav='cad-empresas';
+    renderSideNav(); renderTop(); render();
+    toast('Restauração desfeita ✓','ok');
+  });
+}
+function exportCSV(){ const e=getEmp(); if(!e){ toast('Selecione uma empresa antes de exportar.','err'); return; } const lines=[['Conta',...MESES_ABR,'TOTAL'].join(';')]; const rows=[['RECEITA','receitas'],...CUSTOS.map(([k,l])=>[l,k])]; rows.forEach(([lab,k])=>{ let tot=0; const cols=[...Array(12)].map((_,m)=>{const v=Number(getLancRO(e,state.ano,m)[k])||0;tot+=v;return fmtNum(v);}); lines.push([lab,...cols,fmtNum(tot)].join(';')); }); const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`historico-${(e.razaoSocial||'empresa').replace(/\W+/g,'_')}-${state.ano}.csv`; a.click(); toast('CSV exportado ✓','ok'); }
 
 /* ============================ IMPORTAR PDF (dados mensais) ============================ */
 let pdfCandidates=[]; let lastRaw='';
@@ -1356,5 +1507,5 @@ function applyCandidates(){ const e=getEmp(),l=getLanc(e,state.ano,state.mes); l
 function toggleRaw(){ const c=$('#rawCard'); const show=c.style.display==='none'; c.style.display=show?'block':'none'; if(show)$('#rawText').textContent=lastRaw; }
 
 /* ============================ INIT ============================ */
-load(); renderSideNav(); stamp(); { const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); } renderTop(); render();
+load(); instalarDelegacao(); renderSideNav(); stamp(); { const u=$('#usuarioAtual'); if(u)u.value=usuarioAtual(); } renderTop(); render();
 window.addEventListener('beforeunload',()=>{ if(dirty){ collectLancInto(); save(); } });

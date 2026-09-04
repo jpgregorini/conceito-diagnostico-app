@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
- * Verificação de paridade da Fase 01.
+ * Verificação de paridade.
  *
- * Compara `dist/index.html` com a entrega original congelada em
- * `referencia/`. A fase 01 não corrige bug nenhum: se o comportamento mudou,
- * a fase falhou.
+ * Compara `dist/index.html` com a entrega original congelada em `referencia/`.
  *
  * Duas camadas:
- *   1. Byte a byte. No modo de build padrão (sem minificação) a saída tem de
- *      ser idêntica ao original. É a prova mais forte de paridade que existe.
- *   2. Estrutural. Compara nomes de função globais, contagem de handlers
- *      `onclick` e o valor das constantes de domínio. É a rede de segurança
- *      para quando o build passar a minificar ou a modularizar (fases 04+),
- *      quando a igualdade byte a byte deixa de ser possível.
+ *   1. Byte a byte. Foi o portão da fase 01 e continua sendo reportado.
+ *   2. Estrutural. Nomes de função globais, contagem de handlers `onclick` e o
+ *      valor das constantes de domínio.
+ *
+ * Da fase 02 em diante o código muda DE PROPÓSITO e a igualdade byte a byte
+ * acaba. O que protege o projeto passa a ser: **só mudou o que está declarado
+ * em `test/paridade-desvios.json`**. Função a mais, função a menos ou handler
+ * `onclick` fora da conta declarada reprova o build. Desvio declarado que não
+ * aconteceu também reprova — o registro não pode mentir sobre o código.
  */
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -23,6 +24,7 @@ import { dirname, join } from 'node:path';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGINAL = join(ROOT, 'referencia/entrega-projeto/Diagnostico Simples Nacional.html');
 const BUILT = join(ROOT, 'dist/index.html');
+const DESVIOS = join(ROOT, 'test/paridade-desvios.json');
 
 const CONSTANTES_DOMINIO = [
   'MESES',
@@ -35,6 +37,27 @@ const CONSTANTES_DOMINIO = [
   'DR_IMPOSTOS7',
 ];
 
+/** Soma os desvios declarados de todas as fases já executadas. */
+function desviosDeclarados() {
+  let bruto;
+  try {
+    bruto = JSON.parse(readFileSync(DESVIOS, 'utf8'));
+  } catch {
+    return { adicionadas: new Map(), removidas: new Map(), onclickDelta: 0, fases: [] };
+  }
+  const adicionadas = new Map();
+  const removidas = new Map();
+  let onclickDelta = 0;
+  const fases = [];
+  for (const [num, fase] of Object.entries(bruto.fases || {})) {
+    fases.push(`${num} ${fase.titulo || ''}`.trim());
+    for (const f of fase.funcoesAdicionadas || []) adicionadas.set(f.nome, f.motivo);
+    for (const f of fase.funcoesRemovidas || []) removidas.set(f.nome, f.motivo);
+    onclickDelta += fase.onclickDelta || 0;
+  }
+  return { adicionadas, removidas, onclickDelta, fases };
+}
+
 /** Bloco de script da aplicação: o único que contém a chave do localStorage. */
 function extrairApp(html) {
   const blocos = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
@@ -43,17 +66,17 @@ function extrairApp(html) {
   return app;
 }
 
-/** Nomes declarados como `function NOME(`. São a API pública usada pelos onclick. */
+/** Nomes declarados como `function NOME(`. São a API que o markup chama. */
 function nomesDeFuncao(js) {
   return new Set([...js.matchAll(/(?:^|[^.\w$])function\s+([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
 }
 
-/** Lê o literal de `NOME=` contando colchetes/chaves, e normaliza. */
+/** Lê o literal de `NOME=` contando colchetes/chaves, e canoniza o valor. */
 function valorConstante(js, nome) {
   const re = new RegExp(`(?:^|[^.\\w$])${nome}\\s*=\\s*`, 'g');
   const m = re.exec(js);
   if (!m) return null;
-  let i = m.index + m[0].length;
+  const i = m.index + m[0].length;
   const abre = js[i];
   const fecha = { '[': ']', '{': '}' }[abre];
   if (!fecha) return null;
@@ -76,9 +99,8 @@ function valorConstante(js, nome) {
   }
   if (fim === -1) return null;
   // Comparação SEMÂNTICA, não textual: a minificação reescreve aspas e escapa
-  // não-ASCII ('MARÇO' vira "MAR\\xC7O"). Os literais são dados puros, então
-  // avaliá-los num contexto vazio e canonizar em JSON é o que dá o veredito
-  // certo — texto diferente, valor igual, passa.
+  // não-ASCII ('MARÇO' vira "MAR\xC7O"). Os literais são dados puros, então
+  // avaliá-los num contexto vazio e canonizar em JSON dá o veredito certo.
   const literal = js.slice(i, fim);
   try {
     return JSON.stringify(runInNewContext(`(${literal})`, Object.create(null), { timeout: 1000 }));
@@ -105,8 +127,12 @@ const falhas = [];
 const avisos = [];
 const ok = [];
 
+const desvios = desviosDeclarados();
 const a = perfil(ORIGINAL);
 const b = perfil(BUILT);
+
+if (desvios.fases.length)
+  console.log(`  desvios declarados: fase(s) ${desvios.fases.join(' · ')}\n`);
 
 // 1. Byte a byte
 if (a.sha256 === b.sha256) {
@@ -114,26 +140,58 @@ if (a.sha256 === b.sha256) {
 } else {
   avisos.push(
     `saída NÃO é byte a byte idêntica (original ${a.bytes} B / build ${b.bytes} B). ` +
-      `Esperado se o build rodou com --minify; caso contrário, investigar.`,
+      (desvios.fases.length
+        ? 'Esperado: há desvio declarado a partir da fase 02.'
+        : 'Esperado se o build rodou com --minify; caso contrário, investigar.'),
   );
 }
 
-// 2. Funções globais
+// 2. Funções globais, descontando o que foi declarado
 const faltando = [...a.funcoes].filter((f) => !b.funcoes.has(f));
 const sobrando = [...b.funcoes].filter((f) => !a.funcoes.has(f));
-if (faltando.length)
-  falhas.push(`funções ausentes no build (${faltando.length}): ${faltando.join(', ')}`);
-if (sobrando.length)
-  falhas.push(`funções a mais no build (${sobrando.length}): ${sobrando.join(', ')}`);
-if (!faltando.length && !sobrando.length)
-  ok.push(`${a.funcoes.size} nomes de função globais conferem`);
 
-// 3. Handlers onclick
-if (a.onclick !== b.onclick)
-  falhas.push(`handlers onclick: original ${a.onclick}, build ${b.onclick}`);
+const removidasNaoDeclaradas = faltando.filter((f) => !desvios.removidas.has(f));
+const adicionadasNaoDeclaradas = sobrando.filter((f) => !desvios.adicionadas.has(f));
+const removidasNaoOcorridas = [...desvios.removidas.keys()].filter((f) => !faltando.includes(f));
+const adicionadasNaoOcorridas = [...desvios.adicionadas.keys()].filter(
+  (f) => !sobrando.includes(f),
+);
+
+if (removidasNaoDeclaradas.length)
+  falhas.push(`funções sumiram sem declaração: ${removidasNaoDeclaradas.join(', ')}`);
+if (adicionadasNaoDeclaradas.length)
+  falhas.push(`funções novas sem declaração: ${adicionadasNaoDeclaradas.join(', ')}`);
+if (removidasNaoOcorridas.length)
+  falhas.push(`declaradas como removidas mas ainda presentes: ${removidasNaoOcorridas.join(', ')}`);
+if (adicionadasNaoOcorridas.length)
+  falhas.push(`declaradas como adicionadas mas ausentes: ${adicionadasNaoOcorridas.join(', ')}`);
+
+if (
+  !removidasNaoDeclaradas.length &&
+  !adicionadasNaoDeclaradas.length &&
+  !removidasNaoOcorridas.length &&
+  !adicionadasNaoOcorridas.length
+) {
+  const herdadas = [...a.funcoes].filter((f) => b.funcoes.has(f)).length;
+  ok.push(
+    `${herdadas} funções do original intactas` +
+      (desvios.adicionadas.size ? `, +${desvios.adicionadas.size} declarada(s)` : '') +
+      (desvios.removidas.size ? `, -${desvios.removidas.size} declarada(s)` : ''),
+  );
+}
+
+// 3. Handlers onclick, com o delta declarado
+const onclickEsperado = a.onclick + desvios.onclickDelta;
+if (b.onclick !== onclickEsperado)
+  falhas.push(
+    `handlers onclick: original ${a.onclick}, delta declarado ${desvios.onclickDelta}, ` +
+      `esperado ${onclickEsperado}, build ${b.onclick}`,
+  );
+else if (desvios.onclickDelta)
+  ok.push(`onclick ${a.onclick} → ${b.onclick} (delta ${desvios.onclickDelta}, declarado)`);
 else ok.push(`${a.onclick} ocorrências de onclick conferem`);
 
-// 4. Constantes de domínio
+// 4. Constantes de domínio — nunca podem mudar
 for (const nome of CONSTANTES_DOMINIO) {
   if (a.constantes[nome] === null) falhas.push(`constante ${nome} não encontrada no ORIGINAL`);
   else if (a.constantes[nome] !== b.constantes[nome]) falhas.push(`constante ${nome} divergente`);

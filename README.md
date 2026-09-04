@@ -17,12 +17,12 @@ Este repositório contém o trabalho de transformar o app entregue pelo cliente 
 ```
 docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
 referencia/     CONGELADO — entrega original do cliente. Nunca editar.
-src/            Código da aplicação — index.html (markup + style) e app.js
+src/            Código da aplicação — index.html, app.js e security/
 vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas
 sql/            Migrations do Supabase — 001_baseline.sql é cópia da entrega
 scripts/        Build, paridade, servidor local e baseline de lint
 infra/          Provisionamento e deploy       (nasce na fase 08)
-test/           Testes e registros de verificação
+test/           Testes, fixtures, desvios de paridade e registros de verificação
 dist/           Build gerado — fora do git
 ```
 
@@ -42,7 +42,8 @@ npm run dev       # build + servidor em http://localhost:4173
 | `npm run check:parity` | Compara `dist/index.html` com a entrega congelada em `referencia/`. |
 | `npm run verify` | `build` + `check:parity`. É o portão da fase 01. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
-| `npm run lint` | ESLint sobre `src/`. Nesta fase o relatório tem erros conhecidos — ver abaixo. |
+| `npm test` | Testes unitários (`node:test`, sem dependência externa). |
+| `npm run lint` | ESLint sobre `src/`. O relatório tem erros conhecidos — ver abaixo. |
 | `npm run lint:baseline` | Regrava `test/lint-baseline.txt`. |
 | `npm run build:min` | Build com minificação. **Não use.** Ver "Por que não minificamos". |
 
@@ -58,11 +59,15 @@ qualquer outro host, HTTPS é obrigatório — ver [`docs/08-deploy-vps.md`](doc
 |---|---|
 | `<!--@vendor:pdf-->` | `vendor/pdf.js` em `<script>` + `vendor/pdf.worker.js` em `<script id="pdfWorkerCode" type="text/plain">` |
 | `<!--@vendor:html2canvas-->` | `vendor/html2canvas.js` em `<script>` |
-| `<!--@app-->` | `src/app.js` em `<script>` |
+| `<!--@app-->` | `src/security/escape.js`, `src/security/backup.js` e `src/app.js`, nessa ordem, num único `<script>` |
 
 O worker do pdf.js **não é um script executável**: fica como `text/plain` e o
 `app.js` lê `#pdfWorkerCode`.textContent para montar um Blob. Se ele virar
 `<script>` normal, ou for concatenado ao pdf.js principal, a leitura de PDF quebra.
+
+Os arquivos de `src/` entram todos no **mesmo** `<script>`, e é por isso que
+`app.js` enxerga `esc()` e `validarBackup()` sem importar nada. A ordem está
+explícita em `FONTES_APP`, em `scripts/build.mjs` — não é glob.
 
 ### Por que não minificamos
 
@@ -97,25 +102,51 @@ benefício negativo. `npm run check:parity` reprova o build minificado de propó
 
 ---
 
+## Paridade: como saber que nada quebrou sem querer
+
+A fase 01 exigia que o build fosse **byte a byte igual** à entrega original. Da
+fase 02 em diante o código muda de propósito, e essa garantia acaba. O que
+protege o projeto passa a ser outra:
+
+> **só mudou o que está declarado em [`test/paridade-desvios.json`](test/paridade-desvios.json).**
+
+`npm run check:parity` compara o build com o original e reprova:
+
+- função da entrega original que sumiu sem declaração;
+- função nova que ninguém declarou;
+- declaração que **não** corresponde ao código — o registro não pode mentir;
+- qualquer mudança nas constantes de domínio (`CUSTOS`, `COMPOSICAO`, `DR_*`, `TRIMESTRES`, `MESES`);
+- contagem de handlers `onclick` fora do delta declarado;
+- qualquer referência a CDN.
+
+Cada entrada do arquivo tem um **motivo**. Acrescentar uma é um ato deliberado e
+revisável, nunca um atalho para calar o verificador.
+
+Estado atual: **179 funções da entrega original intactas**, +15 declaradas na
+fase 02, `onclick` de 67 → 57.
+
+---
+
 ## Estado do lint
 
-`npm run lint` **não passa** — e é assim de propósito nesta fase. Corrigir em
-massa agora misturaria ruído com as mudanças reais das fases 02+. O relatório
-está registrado em [`test/lint-baseline.txt`](test/lint-baseline.txt).
+`npm run lint` **não passa**, de propósito. Os erros vêm da entrega original e
+corrigi-los em massa misturaria ruído com as mudanças reais de cada fase. O
+relatório fica registrado em [`test/lint-baseline.txt`](test/lint-baseline.txt),
+e o que ele prova a cada fase é que **nenhuma fase acrescentou erro**.
 
-**56 problemas: 3 erros, 53 avisos.**
+**60 problemas: 3 erros, 57 avisos.**
 
 Os 3 erros são `no-shadow`:
 
 | Local (`src/app.js`) | Original | Problema |
 |---|---|---|
-| `275:11` | linha 640 | `const db` dentro de `recalcSaldoICMS` sombreia o `db` global |
-| `857:225` | — | `inp` sombreia o `inp` da linha 755 |
-| `895:9` | — | `inp` sombreia o `inp` da linha 755 |
+| `357:11` | linha 640 | `const db` dentro de `recalcSaldoICMS` sombreia o `db` global |
+| `942:225` | — | `inp` sombreia o `inp` da linha 839 |
+| `980:9` | — | `inp` sombreia o `inp` da linha 839 |
 
-Os 53 avisos são quase todos `'X is defined but never used'` — **falsos
-positivos**. As funções são chamadas por `onclick` inline no markup, que o
-ESLint não enxerga. Somem quando os handlers virarem listeners na fase 02.
+Os 57 avisos são quase todos `'X is defined but never used'` — **falsos
+positivos**. As funções são chamadas por handlers inline no markup ou pela
+delegação `data-act` da fase 02, e o ESLint não enxerga nenhum dos dois.
 
 ---
 

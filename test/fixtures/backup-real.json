@@ -1,0 +1,205 @@
+{
+  "_o_que_e_isto": "Backup REAL, gerado pelos construtores do próprio app (novaEmpresaObj + getLanc + emptyLanc + migrarDB) e exportado do localStorage do navegador. Guarda contra o risco declarado no plano: validador estrito demais reprovando o arquivo do contador. Cobre obs com aspas/tags/crase, sócios, bancos, fechamento e config.impostos.",
+  "empresas": [
+    {
+      "id": "ex9dv4ktvta",
+      "codigo": "001",
+      "razaoSocial": "ALFA COMERCIO LTDA",
+      "cnpj": "11222333000181",
+      "responsavel": "Ana",
+      "regimeFiscal": "Simples Nacional",
+      "metaComprasPct": 0.5,
+      "socios": [
+        {
+          "nome": "Sócio Um",
+          "cpf": "12345678901",
+          "pct": 60
+        },
+        {
+          "nome": "Sócia Dois",
+          "cpf": "98765432100",
+          "pct": 40
+        }
+      ],
+      "lancamentos": {
+        "2025-01": {
+          "obs": "Competência com \"aspas\", <tags> e crase ` no texto livre",
+          "estadoCompra": "",
+          "aliquotaSimplesInf": "",
+          "quantFuncionarios": 12,
+          "funcionarios": 12,
+          "socios": 2,
+          "bancos": [
+            {
+              "nome": "Banco X",
+              "saldo": 45000
+            },
+            {
+              "nome": "Banco Y",
+              "saldo": -1200
+            }
+          ],
+          "compras": 120000,
+          "fopag": 30000,
+          "fgts": 2400,
+          "proLabore": 8000,
+          "inssProLabore": 0,
+          "irrfProLabore": 0,
+          "simples": 18000,
+          "aluguel": 0,
+          "outrasDespesas": 0,
+          "distribuicaoLucros": 0,
+          "valorDeclarado": 250000,
+          "receitasCartao": 90000,
+          "receitasNotasSaida": 140000,
+          "receitaPix": 20000,
+          "comprasForaEstado": 0,
+          "difalPago": 0,
+          "rbt12": 0,
+          "rbt12Proporcional": 0,
+          "plataformaVenda": 0,
+          "receitas": 250000,
+          "icmsDebito": 15000,
+          "icmsCredito": 9000,
+          "fechamento": {
+            "fechado": true,
+            "por": "Ana",
+            "em": 1788537832462
+          }
+        },
+        "2025-02": {
+          "obs": "",
+          "estadoCompra": "",
+          "aliquotaSimplesInf": "",
+          "quantFuncionarios": 0,
+          "funcionarios": 0,
+          "socios": 0,
+          "bancos": [],
+          "compras": 70000,
+          "fopag": 0,
+          "fgts": 0,
+          "proLabore": 0,
+          "inssProLabore": 0,
+          "irrfProLabore": 0,
+          "simples": 0,
+          "aluguel": 0,
+          "outrasDespesas": 0,
+          "distribuicaoLucros": 0,
+          "valorDeclarado": 0,
+          "receitasCartao": 0,
+          "receitasNotasSaida": 0,
+          "receitaPix": 0,
+          "comprasForaEstado": 0,
+          "difalPago": 0,
+          "rbt12": 0,
+          "rbt12Proporcional": 0,
+          "plataformaVenda": 0,
+          "receitas": 180000,
+          "icmsDebito": 9000,
+          "icmsCredito": 11000
+        },
+        "2024-12": {
+          "obs": "",
+          "estadoCompra": "",
+          "aliquotaSimplesInf": "",
+          "quantFuncionarios": 0,
+          "funcionarios": 0,
+          "socios": 0,
+          "bancos": [],
+          "compras": 150000,
+          "fopag": 0,
+          "fgts": 0,
+          "proLabore": 0,
+          "inssProLabore": 0,
+          "irrfProLabore": 0,
+          "simples": 0,
+          "aluguel": 0,
+          "outrasDespesas": 0,
+          "distribuicaoLucros": 0,
+          "valorDeclarado": 0,
+          "receitasCartao": 0,
+          "receitasNotasSaida": 0,
+          "receitaPix": 0,
+          "comprasForaEstado": 0,
+          "difalPago": 0,
+          "rbt12": 0,
+          "rbt12Proporcional": 0,
+          "plataformaVenda": 0,
+          "receitas": 310000
+        }
+      }
+    },
+    {
+      "id": "e5bavvehvta",
+      "codigo": "002",
+      "razaoSocial": "BETA INDÚSTRIA S/A",
+      "cnpj": "44555666000199",
+      "responsavel": "Bruno",
+      "regimeFiscal": "Lucro Presumido",
+      "metaComprasPct": 0.5,
+      "socios": [],
+      "lancamentos": {
+        "2025-01": {
+          "obs": "",
+          "estadoCompra": "",
+          "aliquotaSimplesInf": "",
+          "quantFuncionarios": 0,
+          "funcionarios": 0,
+          "socios": 0,
+          "bancos": [],
+          "compras": 400000,
+          "fopag": 120000,
+          "fgts": 9600,
+          "proLabore": 0,
+          "inssProLabore": 0,
+          "irrfProLabore": 0,
+          "simples": 0,
+          "aluguel": 0,
+          "outrasDespesas": 0,
+          "distribuicaoLucros": 0,
+          "valorDeclarado": 0,
+          "receitasCartao": 0,
+          "receitasNotasSaida": 0,
+          "receitaPix": 0,
+          "comprasForaEstado": 0,
+          "difalPago": 0,
+          "rbt12": 0,
+          "rbt12Proporcional": 0,
+          "plataformaVenda": 0,
+          "receitas": 900000,
+          "icmsDebito": 60000,
+          "icmsCredito": 41000,
+          "cargaTributaria": 0.12
+        }
+      }
+    }
+  ],
+  "config": {
+    "impostos": [
+      {
+        "nome": "PIS",
+        "aliquota": 0.0165
+      },
+      {
+        "nome": "COFINS",
+        "aliquota": 0.076
+      },
+      {
+        "nome": "IRPJ",
+        "aliquota": 0.15
+      },
+      {
+        "nome": "CSLL",
+        "aliquota": 0.09
+      },
+      {
+        "nome": "IPI",
+        "aliquota": 0
+      },
+      {
+        "nome": "ICMS",
+        "aliquota": 0.18
+      }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "_o_que_e_isto": "Backup corrompido, não malicioso. Chave de competência em português, alíquota com vírgula decimal e sócio que não é objeto. A mensagem de erro tem de dizer QUAL campo reprovou.",
+  "empresas": [
+    {
+      "id": "ek4xnnoubgv",
+      "razaoSocial": "ALFA COMERCIO LTDA",
+      "lancamentos": {
+        "janeiro": { "receitas": 250000 }
+      }
+    }
+  ],
+  "config": {
+    "impostos": [{ "nome": "PIS", "aliquota": "0,0165" }]
+  }
+}

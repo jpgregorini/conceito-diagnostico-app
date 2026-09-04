@@ -162,6 +162,16 @@ Não há impedimento a cadastrar duas empresas com o mesmo CNPJ ou o mesmo códi
 
 ---
 
+### 3.6 — Botão "Abrir no diagnóstico" perde o mês `[achado na fase 02]`
+
+No DRE gerado, o botão **Abrir no diagnóstico** deveria levar para a competência que está sendo exibida. Ele passa adiante o código da competência no formato interno (`m0` para janeiro, `t1` para o primeiro trimestre) para uma função que espera um número de mês. A conversão falha e o mês vira um valor inválido.
+
+Efeito prático: o usuário clica no botão a partir do DRE de janeiro e cai no diagnóstico com o mês em branco, tendo de escolher a competência de novo. Não corrompe dado nenhum — só custa dois cliques toda vez.
+
+Achado durante a fase 02, ao converter esse botão para a nova forma de tratar cliques. **Foi preservado como está, de propósito:** a fase 02 corrige segurança, e mexer em navegação ali dentro entraria como mudança de comportamento não pedida.
+
+**Custo estimado.** 30 min, incluindo teste.
+
 ## Resumo
 
 | Item | Impacto | Custo |
@@ -181,6 +191,7 @@ Não há impedimento a cadastrar duas empresas com o mesmo CNPJ ou o mesmo códi
 | 3.5 Duplicidade de cadastro | Baixo | 2-3h |
 | 1.6 Campos mortos | Baixo | 1-2h |
 | 2.5 Impressão do DRE | Baixo | 2h |
+| 3.6 Botão do DRE perde o mês | Baixo | 30min |
 | 3.2 Variável sombreada | Baixo | 15min |
 
 **Se contratar só três:** 1.1 (o número que não fecha), 3.3 (a rede de proteção dos parsers) e 2.2 (o que vai gerar chamado assim que 15 pessoas usarem ao mesmo tempo).

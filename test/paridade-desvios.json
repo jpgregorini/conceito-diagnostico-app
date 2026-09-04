@@ -1,0 +1,82 @@
+{
+  "_leia_isto": [
+    "Registro de TODA divergência deliberada entre dist/index.html e a entrega",
+    "original congelada em referencia/. A fase 01 exigia igualdade byte a byte;",
+    "da fase 02 em diante o código muda de propósito, e o que protege o projeto",
+    "deixa de ser 'nada mudou' e passa a ser 'só mudou o que está declarado aqui'.",
+    "",
+    "check-parity.mjs reprova qualquer diferença que NÃO esteja neste arquivo.",
+    "Acrescentar uma entrada é um ato deliberado e revisável — nunca um atalho",
+    "para calar o verificador."
+  ],
+  "fases": {
+    "02": {
+      "titulo": "Segurança do cliente",
+      "funcoesAdicionadas": [
+        {
+          "nome": "escAttr",
+          "motivo": "2.3 — escape para contexto de atributo, ao lado de esc()"
+        },
+        {
+          "nome": "idValido",
+          "motivo": "2.1/2.2 — valida id de empresa antes de despachar clique e ao importar"
+        },
+        {
+          "nome": "validarBackup",
+          "motivo": "2.2 — validador estrutural do backup, nomeia o campo que reprovou"
+        },
+        {
+          "nome": "tamanhoAceitavel",
+          "motivo": "2.2 — barra arquivo grande ANTES do JSON.parse"
+        },
+        {
+          "nome": "snapshotAntesDeRestaurar",
+          "motivo": "2.2 — ponto de retorno antes de db=d"
+        },
+        {
+          "nome": "desfazerRestauracao",
+          "motivo": "2.2 — lê o snapshot guardado"
+        },
+        {
+          "nome": "temSnapshot",
+          "motivo": "2.2 — decide se o botão Desfazer aparece"
+        },
+        {
+          "nome": "descartarSnapshot",
+          "motivo": "2.2 — limpa o ponto de retorno depois de usado"
+        },
+        {
+          "nome": "aplicarBackup",
+          "motivo": "2.2 — troca a base, extraído de dentro do confirmModal"
+        },
+        {
+          "nome": "desfazerBackup",
+          "motivo": "2.2 — fluxo de desfazer com confirmação"
+        },
+        {
+          "nome": "camposNumericosDoLancamento",
+          "motivo": "2.2 — deriva a lista de CUSTOS+COMPOSICAO para o validador não sair de sincronia"
+        },
+        {
+          "nome": "instalarDelegacao",
+          "motivo": "2.1 — listener único que substitui os handlers inline"
+        },
+        {
+          "nome": "despachar",
+          "motivo": "2.1 — resolve data-act para a função alvo"
+        },
+        {
+          "nome": "gravar",
+          "motivo": "2.4 — escrita crua; save() passa a envolvê-la em try/catch"
+        },
+        {
+          "nome": "empresaAtualValida",
+          "motivo": "2.5 — guard central de state.empId órfão"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": -10,
+      "onclickMotivo": "2.1 — 8 pontos com id interpolado viram data-act, mais os 2 handlers inline de event.stopPropagation() que bloqueariam a delegação (-11); 2.2 acrescenta o botão Desfazer restauração (+1)."
+    }
+  }
+}
