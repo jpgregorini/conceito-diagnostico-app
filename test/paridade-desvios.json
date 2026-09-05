@@ -637,6 +637,78 @@
       "funcoesRemovidas": [],
       "onclickDelta": -1,
       "onclickMotivo": "O botão \"Histórico\" do fechamento passou de onclick para data-act — era o único handler inline que a fase 06 tocaria. Os dois onclick de fechar/reabrir continuam onde estavam; trocá-los seria mexer em markup que esta fase não precisa reescrever."
+    },
+    "07": {
+      "titulo": "Migração",
+      "funcoesAdicionadas": [
+        {
+          "nome": "receitaBrutaDoLancamento",
+          "motivo": "7.3 — qual campo é a receita depende do REGIME; é o número que o contador confere na paridade"
+        },
+        {
+          "nome": "normalizarBackup",
+          "motivo": "7.1 — as regras do migrarDB aplicadas ao ARQUIVO, antes de ele virar linha de banco"
+        },
+        {
+          "nome": "validarParaImportar",
+          "motivo": "7.1 — estende o validador da fase 02 com o que só importa numa migração (ano plausível, competência legível)"
+        },
+        {
+          "nome": "avisosDaImportacao",
+          "motivo": "7.3 — o que o contador precisa ler antes de autorizar; aviso, não recusa"
+        },
+        {
+          "nome": "relatorioOrigem",
+          "motivo": "7.3 — o retrato do arquivo: contagens e receita por ano em centavos inteiros"
+        },
+        {
+          "nome": "montarPayloadImportacao",
+          "motivo": "7.2 — converte pelo MAPPER (uma conversão só no projeto) e troca o id antigo por id_legado"
+        },
+        {
+          "nome": "compararParidade",
+          "motivo": "7.5 — compara origem (JS, do arquivo) com destino (SQL, das linhas gravadas); divergência é bug"
+        },
+        {
+          "nome": "importarBackup",
+          "motivo": "7.4 — dry-run e importação pela função nomeada do servidor; uma requisição, uma transação"
+        },
+        {
+          "nome": "listarImportacoes",
+          "motivo": "7.4 — histórico de import_log; só admin enxerga"
+        },
+        {
+          "nome": "limparImportacao",
+          "motivo": "7.3 — sair da tela no meio recomeça do ensaio, nunca continua de onde parou"
+        },
+        {
+          "nome": "impLinhasPorAno",
+          "motivo": "7.3 — desenho das tabelas por ano do relatório"
+        },
+        {
+          "nome": "lerArquivoImportacao",
+          "motivo": "7.1 — limite de tamanho antes do parse, validação nomeando o campo, sem rede"
+        },
+        {
+          "nome": "ensaiarImportacao",
+          "motivo": "7.3 — o ensaio; nenhum dado de negócio é gravado"
+        },
+        {
+          "nome": "confirmarImportacao",
+          "motivo": "7.4 — importa e roda a paridade em seguida, com confirmação digitada"
+        },
+        {
+          "nome": "viewImportacao",
+          "motivo": "7.3 — a tela; o botão de importar só é impresso depois do ensaio"
+        },
+        {
+          "nome": "initImportacao",
+          "motivo": "7.3 — o input de arquivo é `change`, não `click`: não dá para delegar por data-act"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "motivo": "A migração acrescenta uma tela de admin e a regra pura por trás dela. Nada da entrega original foi alterado: o app antigo não tinha importação de backup para servidor."
     }
   }
 }

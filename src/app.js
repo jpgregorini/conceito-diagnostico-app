@@ -225,6 +225,11 @@ const ACOES_CLIQUE = {
   verLogFechamentoComp: ()=> verLogFechamento(compMonths(state.comp)[0]),
   auditoriaFiltrar:     ()=> carregarAuditoria(),
   auditoriaIrPara:   (el)=> irParaDiag(el.dataset.id, el.dataset.ano, 'm'+el.dataset.mes),
+  // FASE 07 — migração. O botão de importar de verdade só é IMPRESSO depois
+  // do ensaio (ver src/admin/importar.js); a tabela aqui não é o guarda.
+  impEnsaiar:           ()=> ensaiarImportacao(),
+  impConfirmar:         ()=> confirmarImportacao(),
+  impRecomecar:         ()=> { limparImportacao(); render(); },
 };
 function despachar(ev){
   const el = ev.target.closest && ev.target.closest('[data-act]');
@@ -352,7 +357,13 @@ function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav();
 // override. `navPermitido` filtra item a item; hoje só 'usuarios' é restrito.
 function navGrupos(){
   const grupos=NAVDEF.map(g=>({t:g.t, items:g.items.filter(it=>navPermitido(it.n))})).filter(g=>g.items.length);
-  if(navPermitido('usuarios')) grupos.push({t:'Administração', items:[{n:'usuarios',ic:'👥',lab:'Usuários'}]});
+  // FASE 07 — a migração é ato de admin e roda uma vez. Fica em Administração,
+  // ao lado de Usuários, e some da barra para quem não é admin.
+  if(navPermitido('usuarios'))
+    grupos.push({t:'Administração', items:[
+      {n:'usuarios',ic:'👥',lab:'Usuários'},
+      {n:'importar',ic:'📥',lab:'Importar backup'},
+    ]});
   return grupos;
 }
 function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=navGrupos().map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
@@ -376,7 +387,7 @@ function renderTop(){
     tabs.innerHTML=tabsView.map(t=>`<button class="tab ${state.view===t.v?'active':''}" onclick="setView('${t.v}')">${t.lab}</button>`).join('')+`<button class="tab" style="color:var(--muted)" onclick="voltarLista()">✕ Trocar empresa</button>`;
   }else{
     tabs.style.display='none';
-    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'auditoria':['Gestão › Auditoria de Fechamento','Quem fechou, quando, e por que reabriu'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema']};
+    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'auditoria':['Gestão › Auditoria de Fechamento','Quem fechou, quando, e por que reabriu'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema'],'importar':['Administração › Importar backup','Traz o histórico da versão local para o servidor']};
     const m=map[state.nav]||['Diagnóstico Conceito',''];
     $('#tbTitle').textContent=m[0]; $('#tbSub').textContent=m[1];
   }
@@ -388,6 +399,13 @@ function render(){
   if(state.nav==='usuarios'){
     if(!can('usuarios')){ state.nav='cad-empresas'; renderSideNav(); renderTop(); }
     else { c.innerHTML=viewUsuarios(); return; }
+  }
+  // FASE 07 — mesma trava da tela de usuários: forçar state.nav='importar'
+  // pelo console sem ser admin não renderiza nada. Quem decide de verdade é
+  // a verificação de papel dentro de `importar_backup()`.
+  if(state.nav==='importar'){
+    if(!can('usuarios')){ state.nav='cad-empresas'; renderSideNav(); renderTop(); }
+    else { c.innerHTML=viewImportacao(); initImportacao(); return; }
   }
   // 2.5: empId órfão volta para a lista com aviso, em vez de estourar TypeError
   // dentro de viewPainel/viewAnual/viewCadastro e deixar a tela em branco.

@@ -1,0 +1,66 @@
+{
+  "_leia_isto": "Backup FICTÍCIO, no formato que o botão Backup da versão local gera. Existe para exercitar a tela de importação (fase 07) sem dado de cliente. O backup real do escritório NÃO entra no repositório — ele é trabalhado no ambiente do cliente e apagado ao fim, conforme o risco registrado em docs/07-migracao.md.",
+  "empresas": [
+    {
+      "id": "emk1a2b3",
+      "codigo": "001",
+      "razaoSocial": "PADARIA DO CENTRO LTDA",
+      "cnpj": "11.111.111/0001-91",
+      "regimeFiscal": "Simples Nacional",
+      "responsavel": "Maria",
+      "ativo": true,
+      "socios": [{ "nome": "Maria Souza", "part": 100 }],
+      "lancamentos": {
+        "2025-11": { "receitas": 82000.4, "compras": 41000, "fopag": 9000, "simples": 5200 },
+        "2025-12": { "receitas": 130000.15, "compras": 70000, "fopag": 9000, "simples": 8100 },
+        "2026-01": {
+          "receitas": 100000.5,
+          "compras": 52000,
+          "fopag": 9000,
+          "simples": 6300,
+          "fechamento": { "fechado": true, "em": "2026-02-10T13:00:00.000Z", "por": "Maria" }
+        },
+        "2026-02": { "receitas": 50000.25, "compras": 26000, "fopag": 9000 }
+      }
+    },
+    {
+      "id": "emk9z8y7",
+      "codigo": "002",
+      "razaoSocial": "METALURGICA HORIZONTE SA",
+      "cnpj": "22.222.222/0001-91",
+      "regimeFiscal": "Lucro Real",
+      "responsavel": "João",
+      "metaComprasPct": 0.42,
+      "lancamentos": {
+        "2025-12": {
+          "receita": 410000,
+          "cargaTributaria": 0.14,
+          "creditoICMS": 30000,
+          "creditoIcmsRemDevol": 4000,
+          "icmsDebito": 51000
+        },
+        "2026-01": {
+          "receita": 200000.1,
+          "cargaTributaria": 0.12,
+          "creditoICMSmes": 24000,
+          "icmsDebito": 33000,
+          "icmsSaldoAnt": 999999,
+          "temApurICMS": true,
+          "fechamento": { "fechado": true, "em": "2026-02-11T18:30:00.000Z", "por": "João" }
+        }
+      }
+    },
+    {
+      "id": "emkfilial",
+      "codigo": "003",
+      "razaoSocial": "",
+      "cnpj": "11111111000191",
+      "regimeFiscal": "Simples Nacional",
+      "lancamentos": {
+        "2026-13": { "receitas": 1234 },
+        "2026-03": { "receitas": 9000 }
+      }
+    }
+  ],
+  "config": { "impostos": [] }
+}

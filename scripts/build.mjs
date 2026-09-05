@@ -49,7 +49,14 @@ const FONTES_APP = [
   'src/data/icms.js',
   // FASE 06 — depende de compDeChave (mapper) e é lido pelo app.js.
   'src/data/fechamento.js',
+  // FASE 07 — regra pura da migração; usa compDeChave e o mapper, e é lida
+  // pela tela de importação.
+  'src/data/importacao.js',
   'src/data/repo.js',
+  // FASE 07 — a tela. Depois do repo (é quem chama `importarBackup`) e antes
+  // do app.js, que a roteia. As funções são içadas, então `viewImportacao`
+  // existe quando `render()` roda.
+  'src/admin/importar.js',
   'src/app.js',
 ];
 

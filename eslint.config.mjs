@@ -40,6 +40,7 @@ const G_DATA_MAPPER = ro([
 ]);
 const G_DATA_ICMS = ro(['apurarICMSAno', 'anosComLancamento', 'apurarICMSEmpresa', 'aplicarApuracaoICMSEmMemoria']);
 const G_DATA_REPO = ro([
+  'importarBackup', 'listarImportacoes',
   'novoId', 'listarEmpresas', 'obterEmpresa', 'salvarEmpresa', 'excluirEmpresa',
   'restaurarEmpresa', 'listarLancamentos', 'listarTodosLancamentos', 'salvarLancamento',
   'excluirLancamento', 'listarTributos', 'invalidarTributos', 'salvarTributos', 'carregarBase',
@@ -49,8 +50,18 @@ const G_DATA_REPO = ro([
 const G_DATA_FECHAMENTO = ro([
   'aliquotasDoLancamento', 'fechadoSemSnapshot', 'competenciasDependentes',
 ]);
+// FASE 07 — migração: a regra pura e a tela.
+const G_DATA_IMPORTACAO = ro([
+  'normalizarBackup', 'validarParaImportar', 'avisosDaImportacao', 'relatorioOrigem',
+  'montarPayloadImportacao', 'compararParidade',
+]);
+const G_ADMIN_IMPORTAR = ro([
+  'viewImportacao', 'initImportacao', 'lerArquivoImportacao', 'ensaiarImportacao',
+  'confirmarImportacao', 'limparImportacao',
+]);
 const G_DATA = {
   ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_ICMS, ...G_DATA_FECHAMENTO, ...G_DATA_REPO,
+  ...G_DATA_IMPORTACAO, ...G_ADMIN_IMPORTAR,
 };
 const G_AUTH_UI = ro([
   'authInit', 'bootApp', 'authBadge', 'logout', 'sincronizarCampoUsuario', 'showLogin',
@@ -131,6 +142,22 @@ export default [
     // FASE 06 — usa compDeChave para ler a chave 'AAAA-MM'; nada além disso.
     files: ['src/data/fechamento.js'],
     languageOptions: { globals: { ...G_DATA_MAPPER } },
+  },
+  {
+    // FASE 07 — regra pura: valida com o validador da fase 02 e converte com
+    // o mapper. Não conhece rede nem DOM.
+    files: ['src/data/importacao.js'],
+    languageOptions: { globals: { ...G_DATA_MAPPER, ...ro(['validarBackup']) } },
+  },
+  {
+    // FASE 07 — a tela da migração. DOM mais o que o app.js já expõe.
+    files: ['src/admin/importar.js'],
+    languageOptions: {
+      globals: {
+        ...G_SECURITY, ...G_APP, ...G_DATA_IMPORTACAO, ...G_DATA_REPO, ...G_DATA_CLIENT,
+        ...ro(['camposNumericosDoLancamento', 'recarregarDoServidor']),
+      },
+    },
   },
   {
     files: ['src/data/repo.js'],

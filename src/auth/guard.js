@@ -23,7 +23,7 @@
 const ACOES_ADMIN = ['usuarios', 'tributos'];
 
 /* Navegações restritas. Chave = `state.nav`. */
-const NAV_ADMIN = ['usuarios'];
+const NAV_ADMIN = ['usuarios', 'importar'];
 
 function can(acao) {
   /* Sem sessão não há permissão nenhuma — nem a de leitura. É o que impede

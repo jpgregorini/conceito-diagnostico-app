@@ -474,3 +474,45 @@ async function carregarBase() {
   }
   return { empresas, config: { impostos } };
 }
+
+/* ---------- FASE 07 · migração ---------- */
+
+/**
+ * 7.3 e 7.4 — ensaio e importação, na mesma função nomeada do servidor.
+ *
+ * `dryRun` é o padrão de quem chama: a tela só passa `false` depois de o
+ * operador ter visto o relatório e digitado a confirmação. O servidor
+ * também tem o dry-run como padrão do parâmetro — uma chamada torta, sem
+ * argumento, não pode ser a que grava.
+ *
+ * Uma requisição só, e uma transação só: o payload inteiro vai num corpo.
+ * A alternativa — um request por empresa — não teria como voltar atrás no
+ * meio, e é justamente o que o critério "ou entra tudo, ou não entra nada"
+ * proíbe.
+ */
+async function importarBackup(payload, dryRun, arquivo) {
+  const r = exigirOk(
+    await supaCliente().rpc('importar_backup', {
+      p_payload: payload,
+      p_dry_run: dryRun !== false,
+      p_arquivo: arquivo || null,
+    }),
+    dryRun !== false ? 'simular a importação' : 'importar o backup',
+  );
+  if (!r || typeof r !== 'object')
+    throw new ErroDados('O servidor não devolveu o relatório da importação.');
+  return r;
+}
+
+/** Histórico de importações. Só admin enxerga — a policy é quem decide. */
+async function listarImportacoes(limite) {
+  return (
+    exigirOk(
+      await tabela('import_log')
+        .select('id,em,por,arquivo,dry_run,ok,resultado')
+        .order('em', { ascending: false })
+        .limit(Math.min(Number(limite) || 30, 200)),
+      'carregar o histórico de importações',
+    ) || []
+  );
+}

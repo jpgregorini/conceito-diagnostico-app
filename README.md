@@ -104,6 +104,8 @@ negócio.
 | `src/data/mapper.js` | Conversão app ↔ Postgres. É onde mora a conversão de mês (chave `'AAAA-MM'` 1-based ↔ coluna `mes` 0-based) e a regra de o que pode entrar no `jsonb`. |
 | `src/data/icms.js` | Apuração do saldo credor de ICMS, pura. Antes escrevia no dado durante o render. |
 | `src/data/fechamento.js` | As duas regras da fase 06 que decidem NÚMERO: de onde vêm as alíquotas de um lançamento (snapshot ou tabela vigente) e quais competências dependem de uma reabertura. Puras. |
+| `src/data/importacao.js` | A regra da migração (fase 07): normaliza o backup, separa o que não pode virar linha, monta o payload pelo mapper e calcula a metade "origem" da paridade. Pura. |
+| `src/admin/importar.js` | A tela da migração: ensaio antes de escrever, relatório do servidor lado a lado com o do arquivo, e confirmação digitada. |
 | `src/data/repo.js` | Único ponto do código com `supa.from(...)`. Todo SELECT filtra `excluido_em`; todo UPDATE é condicionado a `atualizado_em`. |
 
 **Gravar é sempre explícito e de uma linha.** Não existe mais `save()`
@@ -168,9 +170,11 @@ pela metade.
 | `005_lint_endpoints.sql` | Fecha os endpoints RPC apontados pelo advisor da Supabase. |
 | `006_exclusao.sql` | Exclusão como função nomeada. A RLS recusa um `update` que torne a linha invisível a quem escreveu — o cabeçalho explica. |
 | `007_fechamento.sql` | Snapshot de alíquotas, trilha de fechamento com motivo, e o bloqueio de escrita em competência fechada. |
+| `008_importacao.sql` | Importação do backup local: `import_log`, id derivado do id antigo e `importar_backup()` — dry-run e importação numa transação só. |
 | `verificacao-fase-03.sql` | Roda os critérios de saída da fase 03 como asserções. |
 | `verificacao-fase-05.sql` | Idem, fase 05 (identificador, exclusão, trava, alíquotas). |
 | `verificacao-fase-06.sql` | Idem, fase 06 (snapshot, trilha, justificativa, bloqueio). |
+| `verificacao-fase-07.sql` | Idem, fase 07 (dry-run, paridade, idempotência, fechamentos preservados). |
 | `local/000_supabase_stub.sql` | **Só para Postgres local.** Nunca rodar num projeto Supabase. |
 
 ### Projeto Supabase

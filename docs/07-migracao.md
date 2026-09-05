@@ -2,6 +2,22 @@
 
 **Estimativa:** 6-8h · **Depende de:** 06 · **Destrava:** 08
 
+> **Mecanismo concluído em 05/09/2026.** Seis dos sete critérios de saída
+> fecharam, verificados com backup fictício no Postgres local e na Supabase —
+> 23 asserções, 27 testes de unidade e a tela exercitada no navegador
+> ([`test/verificacao-fase-07.md`](../test/verificacao-fase-07.md)).
+>
+> **A migração de verdade não foi feita, e não podia ser:** ela depende do
+> arquivo de backup do escritório e da janela de corte combinada com o
+> contador (7.6 e 7.7), e do critério 5 — a conferência de 3 empresas campo a
+> campo, que é humana por definição. O roteiro do dia está em
+> [`test/roteiro-migracao.md`](../test/roteiro-migracao.md).
+>
+> Cinco coisas mudaram em relação ao plano, e estão em **Decisões tomadas na
+> execução**: não é Edge Function, o arquivo virou `008`, a regra pura saiu
+> para arquivo próprio, competência ilegível deixou de reprovar o backup
+> inteiro, e CNPJ duplicado não bloqueia.
+
 ---
 
 ## Objetivo
@@ -117,3 +133,45 @@ test/fixtures/backup-real-anonimizado.json
 | Divergência de somatório | Não avançar. Investigar até zerar. É o número que ele confere. |
 | Backup real contém dados de clientes | Trabalhar no ambiente do cliente sempre que possível. Não guardar cópia fora do necessário; apagar ao fim. |
 | Migração de produção falhar no meio | Transação. `dev` ensaiado. Backup de origem preservado. |
+
+---
+
+## Decisões tomadas na execução
+
+**Função no banco, não Edge Function com `service_role`.** O critério é "ou
+entra tudo, ou não entra nada". Uma Edge Function fala com o banco por
+PostgREST, um request por operação — não existe transação atravessando
+requests, e uma importação que falhasse na empresa 137 deixaria a base pela
+metade com rollback escrito à mão. Uma função `security definer` roda numa
+transação por construção, e verifica `papel = 'admin'` na primeira linha, sem
+colocar em circulação a chave que ignora RLS inteira.
+
+**`008_importacao.sql`, não `006_import_log.sql`.** 006 e 007 já estavam
+gastos. Renumerar migration aplicada é pior do que a numeração ficar fora do
+texto do plano.
+
+**Regra pura em `src/data/importacao.js`.** O plano previa só
+`src/admin/importar.js`. A normalização, o relatório de origem, o payload e a
+paridade decidem NÚMERO e por isso saíram do arquivo de tela: `app.js` não
+carrega fora do navegador. Mesmo motivo da apuração de ICMS na 05 e do
+fechamento na 06.
+
+**Competência ilegível virou aviso, não recusa.** O validador da fase 02
+reprova o backup inteiro por uma chave `2026-13`. Numa restauração isso está
+certo; numa migração é o risco declarado da fase — devolver cinco anos de base
+para quem não pode consertá-la no meio da janela de corte. Agora a competência
+ilegível sai do que vai ser importado, é NOMEADA no relatório (empresa, chave e
+motivo) e aparece em vermelho como "competências ilegíveis (não entram)". Nada
+some em silêncio, nada é recusado por atacado.
+
+**CNPJ duplicado não bloqueia.** A fase 04 criou o índice de CNPJ sem `unique`
+justamente esperando esta fase: matriz e filial dividem raiz, a base real pode
+já ter duplicatas, e o débito 1.5 registra que o app não modela grupo. Uma
+versão intermediária desta fase recusava a importação nesse caso — foi
+removida. O relatório mostra quais são; quem decide é o contador.
+
+**Idempotência pela chave primária.** O id novo é derivado do antigo por
+`uuid_do_legado()`, com versão e variante carimbadas para passar no `ehUUID()`
+do cliente. Não há tabela de-para para alguém truncar, e a segunda rodada
+esbarra na própria chave. `on conflict do nothing`, nunca `do update`:
+reimportar não desfaz o que já foi corrigido pela tela.
