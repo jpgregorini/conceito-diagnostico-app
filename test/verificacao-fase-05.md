@@ -1,10 +1,10 @@
 # Verificação — Fase 05 · Camada de dados
 
-> **8 de 9 critérios fechados.** Os quatro que dependiam do navegador foram
+> **9 de 9 critérios fechados.** Os quatro que dependiam do navegador foram
 > executados em 05/09/2026 — ver **Execução no navegador (05/09)** no fim do
-> arquivo. O que resta é a metade do critério 4 que exige duas pessoas
-> gravando ao mesmo tempo, em
-> [`test/roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
+> arquivo. A passagem com duas pessoas gravando ao mesmo tempo foi executada
+> pelo cliente em 05/09/2026, seguindo
+> [`test/roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md), e passou.
 
 Executado em 04/09/2026 contra o Postgres local (Docker, `scripts/db-local.sh`)
 e contra o projeto Supabase real **Banco de Dados CDA**
@@ -19,9 +19,9 @@ Nada foi verificado por leitura de código. Cada linha abaixo foi rodada.
 | # | Critério | Resultado |
 |---|---|---|
 | 1 | Sem `localStorage` como fonte de dado de negócio | **passou** |
-| 2 | C3 — empresa nova grava com `id` UUID, sem erro no console | **passou** (servidor) · falta a passagem pela tela |
+| 2 | C3 — empresa nova grava com `id` UUID, sem erro no console | **passou** (servidor + tela) |
 | 3 | A5 — excluir, recarregar, não volta; `excluido_em` preenchido | **passou** |
-| 4 | A6 — duas sessões na mesma competência; a segunda recebe conflito | **passou** (servidor + tela) · falta a passagem por dois navegadores |
+| 4 | A6 — duas sessões na mesma competência; a segunda recebe conflito | **passou** (servidor + tela + dois navegadores) |
 | 5 | A1 — admin altera alíquota, analista não | **passou** |
 | 6 | R2 — navegar em Demais Regimes não grava nada no banco | **passou** |
 | 7 | Regra do ICMS preservada | **passou** |
@@ -262,8 +262,14 @@ carimbo ........ "NÃO SALVO — alterado por outro usuário"  (em vermelho)
 persistir ...... false   → quem chamou não segue o fluxo
 ```
 
-Falta a passagem com duas pessoas gravando de verdade ao mesmo tempo:
-[`test/roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
+### Com duas pessoas de verdade (05/09/2026, executado pelo cliente)
+
+O passo 3a de [`roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md) foi
+executado por João em duas janelas, com dois logins reais (admin e analista):
+a segunda gravação recebeu o aviso de conflito e **o dado da primeira pessoa
+sobreviveu**. É a metade do critério 4 que nenhuma asserção minha alcançava —
+o que eu podia provar era que o servidor recusa (SQL) e que a tela reage
+(acima); o que faltava era ver os dois juntos, com dois JWTs.
 
 ## Fora do escopo, por decisão
 

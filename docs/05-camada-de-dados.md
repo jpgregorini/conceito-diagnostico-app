@@ -4,11 +4,12 @@
 
 > **Gargalo do projeto.** Maior fase, maior risco. Se passar de 24h, parar e reavaliar a estratégia antes de continuar.
 
-> **Concluída em 04/09/2026.** 8 dos 9 critérios de saída fechados — os quatro
-> que dependiam do navegador foram executados em 05/09 e estão registrados em
-> [`test/verificacao-fase-05.md`](../test/verificacao-fase-05.md). Resta a
-> metade do critério 4 que exige duas pessoas gravando ao mesmo tempo, em
-> [`test/roteiro-dois-usuarios.md`](../test/roteiro-dois-usuarios.md).
+> **Concluída em 04/09/2026.** Os 9 critérios de saída fecharam — os quatro
+> que dependiam do navegador foram executados em 05/09 e a passagem com duas
+> pessoas gravando ao mesmo tempo foi executada pelo cliente no mesmo dia
+> ([`test/roteiro-dois-usuarios.md`](../test/roteiro-dois-usuarios.md)). O
+> registro está em
+> [`test/verificacao-fase-05.md`](../test/verificacao-fase-05.md).
 >
 > Duas coisas mudaram em relação ao plano, e estão registradas abaixo em
 > **Decisões tomadas na execução**: a exclusão precisou de uma migration nova

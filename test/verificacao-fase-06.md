@@ -20,7 +20,7 @@ Nada foi verificado por leitura de código. Cada linha abaixo foi rodada.
 | 5 | Dois regimes — a trilha funciona igual no Simples e no Demais | **passou** (mesmo caminho de código) |
 | 6 | Justificativa — reabrir sem motivo é recusado | **passou** |
 | 7 | Bloqueio no servidor — `update` em mês fechado dá erro | **passou** |
-| 8 | Cadeia de ICMS — aviso e recálculo na reabertura | **passou** (aviso, recálculo e conflito na tela) · falta a passagem por dois navegadores |
+| 8 | Cadeia de ICMS — aviso e recálculo na reabertura | **passou** (aviso, recálculo, conflito na tela e passagem com dois logins) |
 
 ---
 
@@ -188,14 +188,19 @@ de chamar o servidor.
 
 ---
 
-## O que só duas pessoas logadas provam
+## O que só duas pessoas logadas provam (executado em 05/09/2026)
 
-Falta a passagem manual do critério 8 com **duas pessoas ao mesmo tempo**: uma
-reabre janeiro enquanto a outra trabalha em fevereiro. O servidor já recusa a
-gravação conflitante (verificado em SQL) e a tela já reage ao conflito
-(verificado acima) — o que falta é ver os dois juntos, com dois JWTs reais.
+O roteiro de [`roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md) foi
+executado por João com dois logins reais, em janela normal e janela anônima.
+Passou nos três passos, incluindo o 3b: uma pessoa reabre janeiro enquanto a
+outra trabalha em fevereiro, e a segunda é avisada em vez de perder o
+trabalho.
 
-Roteiro pronto em [`roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
+Com isso o critério 1 também ganhou a conferência humana que o texto do plano
+pedia — os 7 impostos foram anotados antes da mudança de alíquota e conferidos
+depois, na tela, por quem entende de contabilidade. As asserções de SQL e o
+oráculo `impostosCalc` já diziam o mesmo; a diferença é que agora quem assina
+o número o viu.
 
 ## Desvios do plano
 

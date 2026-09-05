@@ -1,5 +1,9 @@
 # Roteiro — o que só duas pessoas logadas provam
 
+> **Executado em 05/09/2026 por João. Passou nos três passos.** Fica no repo
+> como roteiro de regressão: é o que se roda de novo antes de cada corte de
+> versão, e depois do deploy na VPS, onde o domínio e o HTTPS mudam.
+
 Tudo o que podia ser verificado por mim já foi: o servidor em
 `sql/verificacao-fase-05.sql` (19 asserções) e `sql/verificacao-fase-06.sql`
 (20 asserções), rodados no Postgres local e na Supabase; e o comportamento do
