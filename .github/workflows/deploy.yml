@@ -1,0 +1,99 @@
+# Fase 08 — build no CI, publicação na VPS por rsync + troca de link.
+#
+# Aprovação manual: o job `publicar` usa o Environment "producao", e é lá, no
+# GitHub (Settings > Environments), que se marca "Required reviewers". Sem
+# isso configurado, push em main publica sozinho — o arquivo não tem como
+# garantir a aprovação, só como pedi-la.
+#
+# Nenhuma action de terceiro além das duas oficiais da GitHub. rsync e ssh já
+# existem no runner; trocá-los por uma action seria acrescentar um autor a mais
+# com acesso à chave de deploy.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-producao
+  cancel-in-progress: false
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - name: build, paridade e SQL
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          DIAG_AMBIENTE: producao
+        run: npm run verify
+      - run: npm test
+      - name: o arquivo publicado tem mesmo a configuração de produção
+        run: |
+          # `if`, e não `grep ... && { exit 1; }`: o shell do Actions roda com
+          # -e, e uma lista A && B cujo A falha derruba o passo. O grep que NÃO
+          # acha é justamente o caso bom — reprovaria o build correto.
+          if ! grep -q '"ambiente":"producao"' dist/index.html; then
+            echo 'o build saiu com ambiente diferente de "producao" — os secrets chegaram?'
+            exit 1
+          fi
+          if grep -q '"supabaseUrl":""' dist/index.html; then
+            echo 'build sem URL do Supabase: o app abriria em "Sistema não configurado"'
+            exit 1
+          fi
+          test "$(stat -c%s dist/index.html)" -gt 500000
+          echo "dist/index.html: $(stat -c%s dist/index.html) bytes"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/index.html
+          retention-days: 7
+
+  publicar:
+    needs: verificar
+    runs-on: ubuntu-latest
+    environment: producao          # é aqui que a aprovação manual se prende
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: preparar o SSH
+        env:
+          CHAVE: ${{ secrets.DEPLOY_SSH_KEY }}
+          CONHECIDOS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$CHAVE" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          # known_hosts vem de secret, não de ssh-keyscan: buscar a chave do
+          # servidor na hora é confiar em quem responder naquele momento.
+          printf '%s\n' "$CONHECIDOS" > ~/.ssh/known_hosts
+      - name: enviar e publicar
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USUARIO: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          RELEASE="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          DESTINO="/var/www/diagnostico/releases/$RELEASE"
+          SSH="ssh -i ~/.ssh/id_deploy -o BatchMode=yes"
+          $SSH "$USUARIO@$HOST" "mkdir -p '$DESTINO'"
+          rsync -avz -e "$SSH" dist/index.html "$USUARIO@$HOST:$DESTINO/"
+          # O deploy.sh confere sozinho e volta sozinho se o site não
+          # responder com o arquivo novo. Se ele sair diferente de zero, o
+          # release já foi desfeito lá — este passo só propaga a falha.
+          $SSH "$USUARIO@$HOST" "bash /opt/diagnostico/deploy.sh publicar '$DESTINO'"
+      - name: como voltar, se precisar
+        if: failure()
+        run: |
+          echo "Para voltar à versão anterior, na VPS:"
+          echo "  bash /opt/diagnostico/deploy.sh rollback"

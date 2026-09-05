@@ -22,7 +22,7 @@ vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canv
 sql/            Migrations do Supabase (001-007) + verificações + local/ com o stub de teste
 supabase/       Edge Functions (admin-create-user)
 scripts/        Build, paridade, sintaxe SQL, banco local, vendor, servidor e lint
-infra/          Infra contratada, configuração manual da Supabase e (fase 08) deploy
+infra/          Provisionamento, nginx, deploy, backup e monitoração da VPS
 test/           Testes, fixtures, desvios de paridade e registros de verificação
 dist/           Build gerado — fora do git
 ```
@@ -43,6 +43,7 @@ npm run dev       # build + servidor em http://localhost:4173
 | `npm run check:parity` | Compara `dist/index.html` com a entrega congelada em `referencia/`. |
 | `npm run check:sql` | Valida `sql/**` contra a gramática real do Postgres, sem servidor. |
 | `npm run check:auth` | Sonda o projeto Supabase e diz quais itens de painel ainda estão abertos. Precisa de rede. Aceita a URL do ambiente: `npm run check:auth https://conceitodiagnostic.com.br`. |
+| `npm run check:deploy` | Pergunta ao site no ar se os critérios da fase 08 estão de pé: HTTPS, redirect, os cinco cabeçalhos, CSP em Report-Only, compressão, validade do certificado e recusa de TLS 1.0/1.1. |
 | `npm run verify` | `build` + `check:parity` + `check:sql`. É o portão de cada fase. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
 | `npm test` | Testes unitários (`node:test`, sem dependência externa). |
@@ -176,6 +177,24 @@ pela metade.
 | `verificacao-fase-06.sql` | Idem, fase 06 (snapshot, trilha, justificativa, bloqueio). |
 | `verificacao-fase-07.sql` | Idem, fase 07 (dry-run, paridade, idempotência, fechamentos preservados). |
 | `local/000_supabase_stub.sql` | **Só para Postgres local.** Nunca rodar num projeto Supabase. |
+
+### Infraestrutura (fase 08)
+
+Escrita e exercitada em contêiner; a VPS ainda não foi provisionada. O passo a
+passo do dia está em [`test/roteiro-deploy.md`](test/roteiro-deploy.md), o
+relato do que rodou em
+[`test/verificacao-fase-08.md`](test/verificacao-fase-08.md).
+
+| Arquivo | O que é |
+|---|---|
+| `infra/provision.sh` | A máquina do zero — SSH só por chave, ufw, fail2ban, atualizações automáticas, cliente PostgreSQL 17, cron. Idempotente. |
+| `infra/certificado.sh` | Emite o certificado, troca o nginx para HTTPS e **desfaz sozinho** se o HTTPS não responder. HSTS de dois anos não tem volta fácil. |
+| `infra/deploy.sh` | Publicar, voltar e listar. Troca de link simbólico com conferência do que o servidor entrega — não do que está no disco. |
+| `infra/backup-cron.sh` | `pg_dump` semanal para fora da Supabase, 8 semanas. |
+| `infra/restaurar-teste.sh` | Abre o backup num Postgres descartável e conta o que voltou. Backup não restaurado não é backup. |
+| `infra/monitorar.sh` | Disco, validade do certificado, idade do backup, site de pé. |
+| `infra/nginx/` | A de produção (HTTPS) e a de partida (HTTP, só até o primeiro certificado). |
+| `.github/workflows/deploy.yml` | Build, aprovação manual pelo Environment `producao`, rsync e publicação. |
 
 ### Projeto Supabase
 

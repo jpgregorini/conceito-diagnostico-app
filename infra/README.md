@@ -38,22 +38,46 @@ plano sem reinstalar, então a decisão é reversível.
 
 ---
 
-## O que ainda não existe
+## O que já existe aqui (fase 08, 05/09/2026)
 
-Nada foi provisionado. A VPS não tem sistema operacional configurado, o DNS não
-aponta para lugar nenhum e não há certificado. Tudo isso é a fase 08, e os
-arquivos que este diretório vai receber estão listados em
-[`docs/08-deploy-vps.md`](../docs/08-deploy-vps.md):
+Os arquivos estão escritos e **exercitados em contêiner** — a VPS ainda não foi
+provisionada. O relato do que foi rodado e dos três defeitos que apareceram
+está em [`test/verificacao-fase-08.md`](../test/verificacao-fase-08.md); o
+passo a passo do dia está em
+[`test/roteiro-deploy.md`](../test/roteiro-deploy.md).
 
-```
-provision.sh          nginx/diagnostico.conf     deploy.sh
-backup-cron.sh        ../.github/workflows/deploy.yml
-```
+| Arquivo | O que faz | Onde roda |
+|---|---|---|
+| `provision.sh` | monta a máquina do zero: usuário, SSH só por chave, ufw, fail2ban, atualizações automáticas, fuso pt-BR, nginx, cliente PostgreSQL 17, cron | na VPS, como root, uma vez (idempotente) |
+| `certificado.sh` | confere o DNS, emite o certificado, troca o nginx para HTTPS e desfaz se não responder | na VPS, depois do DNS |
+| `deploy.sh` | `publicar` / `rollback` / `listar` — troca de link simbólico com conferência do que o servidor entrega | na VPS, chamado pelo CI |
+| `backup-cron.sh` | `pg_dump` semanal para fora da Supabase, 8 semanas de retenção | na VPS, domingo 03:15 |
+| `restaurar-teste.sh` | abre um backup num Postgres descartável e conta o que voltou | na sua máquina (usa Docker) |
+| `monitorar.sh` | disco, validade do certificado, idade do backup, site de pé | na VPS, todo dia 07:00 |
+| `nginx/diagnostico.conf` | produção: HTTPS, cabeçalhos, CSP Report-Only, `gzip_static` | na VPS |
+| `nginx/diagnostico-bootstrap.conf` | partida, HTTP puro, só até o primeiro certificado | na VPS |
 
-### Pendências já medidas que a fase 08 vai encontrar
+Da raiz do repositório, `npm run check:deploy` pergunta ao site no ar se os
+critérios de cabeçalho, redirect, TLS e compressão estão de pé.
+
+### Segredos: onde eles ficam
+
+Nenhum segredo desta fase entra no repositório.
+
+| Segredo | Onde vive |
+|---|---|
+| `DATABASE_URL` (senha do Postgres) | `/etc/diagnostico/backup.env` na VPS, modo 600, só root |
+| `MONITOR_WEBHOOK` | `/etc/diagnostico/monitor.env` na VPS |
+| chave SSH do CI, host, usuário, chaves do Supabase | GitHub Secrets |
+
+O usuário de deploy — o mesmo que a chave do GitHub Actions usa — **não** tem
+sudo geral. Tem uma linha só: recarregar o nginx. Dar sudo a uma chave que vive
+no CI é dar a máquina ao CI.
+
+## Pendências que a fase 08 encontrou pela frente
 
 **O domínio não está na allowlist de redirect da Supabase.** Conferido em
-04/09/2026:
+04/09/2026 e ainda de pé:
 
 ```
 $ npm run check:auth https://conceitodiagnostic.com.br
@@ -61,13 +85,15 @@ FALHA URL do app na allowlist de redirect — RECUSADO — o link do e-mail cai 
 ```
 
 Enquanto isso não mudar, quem clicar no link de recuperação de senha em
-produção cai numa página que não existe. Ver item 5 de
-[`supabase-config-manual.md`](supabase-config-manual.md).
+produção cai numa página que não existe. É a etapa 4 do roteiro de deploy, e
+vale também para os secrets `APP_URL` e `ORIGEM_PERMITIDA` da Edge Function —
+itens 5 e 6 de [`supabase-config-manual.md`](supabase-config-manual.md).
 
-**Secrets da Edge Function.** `APP_URL` e `ORIGEM_PERMITIDA` esperam justamente
-este domínio. Item 6 do mesmo documento.
-
----
+**O backup não salva as contas de acesso.** O `pg_dump` alcança o schema
+`public`, não o `auth`. Os cinco anos de base voltam; as 15 pessoas são
+recriadas à mão, com o mesmo `uuid` que o próprio dump informa. Está no débito
+2.6 de [`docs/10`](../docs/10-debitos-conhecidos.md), e o
+`restaurar-teste.sh` já faz essa recriação.
 
 ## Riscos a testar antes de anunciar
 

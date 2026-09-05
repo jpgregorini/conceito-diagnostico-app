@@ -14,6 +14,7 @@
     "check:parity": "node scripts/check-parity.mjs",
     "check:sql": "node scripts/check-sql.mjs",
     "check:auth": "node scripts/check-auth-config.mjs",
+    "check:deploy": "node scripts/check-deploy.mjs",
     "verify": "npm run build && npm run check:parity && npm run check:sql",
     "dev": "npm run build && node scripts/serve.mjs",
     "lint": "eslint src/",

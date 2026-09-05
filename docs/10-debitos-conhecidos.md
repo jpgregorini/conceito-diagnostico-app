@@ -120,13 +120,36 @@ Agravante: quando isso acontecer, a mensagem exibida será *"sem internet ou red
 
 **Recomendação.** Cache de consultas já feitas, tempo limite e mensagem específica para limite excedido. Custo: 3-4h.
 
-### 2.3 — Política de segurança de conteúdo (CSP) `[dívida técnica]`
+### 2.3 — Política de segurança de conteúdo (CSP) `[dívida técnica — MEDIDA na fase 08]`
 
-Uma CSP estrita é a proteção padrão contra execução de código injetado. O app tem cerca de 47 comandos escritos direto dentro do HTML, e aplicar CSP exigiria reescrever a camada de eventos inteira.
+Uma CSP estrita é a proteção padrão contra execução de código injetado. O app tem comandos escritos direto dentro do HTML, e aplicar CSP exigiria reescrever a camada de eventos inteira.
 
 **Contexto.** A fase 02 deste projeto já removeu os pontos onde dado do usuário entrava nesses comandos — que eram os perigosos. O que resta é questão de arquitetura, não brecha aberta.
 
-**Custo estimado.** 10-14h.
+**O tamanho, agora contado.** A fase 08 subiu a CSP estrita em modo `Report-Only` (relata, não bloqueia) e abriu o app num navegador de verdade. O que uma CSP bloqueante barraria hoje:
+
+| O que | Quantos | O que quebraria |
+|---|---|---|
+| `onclick=` dentro do HTML | 55 | todo botão do sistema |
+| atributos `style=` | 293 | o layout inteiro |
+| blocos `<script>` embutidos | 6 | o app não inicia |
+| Worker criado a partir de `blob:` (pdf.js) | 1 | a leitura de PDF |
+
+Só a tela de login já gerou 22 relatos de violação — antes de qualquer clique.
+
+**Por que os `style=` pesam tanto.** Para script existe saída barata: mover os 6 blocos para arquivo e usar `nonce`. Para atributo `style` não há: hash não vale para atributo, e `'unsafe-hashes'` reabre boa parte do que a CSP fecharia. São 293 lugares para virar classe de CSS.
+
+**Custo estimado.** 12-16h (era 10-14h; a contagem real subiu). Metade é o `style=`.
+
+### 2.6 — O backup semanal não salva as contas de acesso `[achado na fase 08]`
+
+O `pg_dump` semanal (fase 08) copia o schema `public`: empresas, lançamentos, auditoria, fechamentos, tributos. Ele **não** copia o schema `auth` — as contas e as senhas são da Supabase e não saem por conexão de usuário comum.
+
+**Como isso aparece.** A restauração de teste provou: num banco vazio, `profiles` tem chave estrangeira para `auth.users`, e sem as contas a tabela volta **zerada** — cada empresa fica com responsável apontando para ninguém. O `infra/restaurar-teste.sh` contorna recriando as contas a partir do próprio dump, com o mesmo `uuid`.
+
+**O que significa na prática.** Se a conta Supabase for perdida (cartão recusado, projeto pausado, acesso perdido), os cinco anos de base voltam do backup; as 15 pessoas são recriadas à mão e todo mundo redefine a senha. É um transtorno de uma manhã, não uma perda de dado — e é uma decisão consciente, não um esquecimento.
+
+**Custo para resolver de fato.** 3-4h (exportar também o mapa de contas e escrever o procedimento de recriação em lote).
 
 ### 2.4 — Backup exportado é texto puro
 
@@ -204,6 +227,18 @@ Achado durante a fase 02, ao converter esse botão para a nova forma de tratar c
 
 **Custo estimado.** 30 min, incluindo teste.
 
+### 3.7 — Ninguém fica sabendo do erro de JavaScript `[decisão da fase 08]`
+
+O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe fecharia sem reportar. **Não foi instalado**, e a escolha merece ser lida antes de ser revertida:
+
+- o payload de um erro de JavaScript carrega o estado da tela — e a tela deste app tem faturamento, CPF de sócio e distribuição de lucros. Mandar isso para servidor de terceiro é, para o escritório, exportar dado de cliente;
+- o firewall do escritório bloqueia CDN, que foi o motivo de todas as bibliotecas estarem embutidas no HTML. Um SDK que fala com `*.sentry.io` tem chance real de ser bloqueado do mesmo jeito;
+- a CSP `connect-src` teria de abrir para mais um destino.
+
+**O que existe hoje no lugar:** nada. Erro de JavaScript aparece só no console de quem estava na tela.
+
+**Recomendação.** Se for contratar, a opção honesta é um coletor próprio (a Edge Function já existe) com o payload limpo antes de sair do navegador — nunca a instalação padrão do SDK. Custo: 6-8h. Alternativa de 1h: um botão "copiar detalhes do erro" na tela de falha, para a pessoa colar no chamado.
+
 ## Resumo
 
 | Item | Impacto | Custo |
@@ -215,7 +250,7 @@ Achado durante a fase 02, ao converter esse botão para a nova forma de tratar c
 | 1.2 Conversão de valor de planilha | Médio | 3-4h |
 | 1.4 RBT12 não confere o DAS | Médio | 4-6h |
 | 2.4 Backup em texto puro | Médio | 0-3h |
-| 2.3 CSP | Médio | 10-14h |
+| 2.3 CSP (medida na fase 08) | Médio | 12-16h |
 | 1.5 Matriz e filial | Baixo hoje | 8-12h |
 | 3.1 Monolito residual | Baixo | 20-30h |
 | 1.7 Fechamentos sem foto de alíquota (decisão do contador) | Depende do histórico | 0 a 6h |
@@ -225,6 +260,8 @@ Achado durante a fase 02, ao converter esse botão para a nova forma de tratar c
 | 1.6 Campos mortos | Baixo | 1-2h |
 | 2.5 Impressão do DRE | Baixo | 2h |
 | 3.6 Botão do DRE perde o mês | Baixo | 30min |
+| 2.6 Backup não salva as contas de acesso | Médio | 3-4h |
+| 3.7 Sem captura de erro de JavaScript | Baixo | 1h ou 6-8h |
 | 3.4b Restaurar uma empresa pela tela | Baixo | 6-8h |
 | ~~3.2 Variável sombreada~~ | — | resolvido na fase 05 |
 
