@@ -2,10 +2,11 @@
 
 **Estimativa:** 7-9h · **Depende de:** 05 · **Destrava:** 07
 
-> **Concluída em 05/09/2026.** Os 8 critérios de saída passaram; só o critério
+> **Concluída em 05/09/2026.** Os 8 critérios de saída passaram. Só o critério
 > 8 tem uma passagem manual pendente — o comportamento da tela de uma segunda
-> pessoa durante uma reabertura, que precisa de dois logins reais. O registro
-> completo, com números, está em
+> pessoa durante uma reabertura, que precisa de dois logins reais e está em
+> [`test/roteiro-dois-usuarios.md`](../test/roteiro-dois-usuarios.md). O
+> registro completo, com números, está em
 > [`test/verificacao-fase-06.md`](../test/verificacao-fase-06.md).
 >
 > Quatro coisas mudaram em relação ao plano, e estão em **Decisões tomadas na

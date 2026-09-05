@@ -20,7 +20,7 @@ Nada foi verificado por leitura de código. Cada linha abaixo foi rodada.
 | 5 | Dois regimes — a trilha funciona igual no Simples e no Demais | **passou** (mesmo caminho de código) |
 | 6 | Justificativa — reabrir sem motivo é recusado | **passou** |
 | 7 | Bloqueio no servidor — `update` em mês fechado dá erro | **passou** |
-| 8 | Cadeia de ICMS — aviso e recálculo na reabertura | **passou** (aviso e recálculo) · falta a passagem por dois navegadores |
+| 8 | Cadeia de ICMS — aviso e recálculo na reabertura | **passou** (aviso, recálculo e conflito na tela) · falta a passagem por dois navegadores |
 
 ---
 
@@ -132,19 +132,70 @@ evento fica no log com o motivo.
 
 ---
 
-## O que só o navegador com dois usuários prova
+## Execução no navegador (05/09/2026)
 
-Falta a passagem manual do critério 8 com **duas pessoas ao mesmo tempo**:
-uma reabre janeiro enquanto a outra trabalha em fevereiro. O servidor já
-recusa a gravação conflitante (A6, verificado), mas o comportamento da tela
-da segunda pessoa merece ser visto. Depende dos dois logins reais.
+Contra o `dist/` servido em `http://localhost:4173`, com o cliente Supabase
+real. Sem sessão autenticada nesta máquina, então o que se mede aqui é o
+comportamento do CLIENTE diante de cada resposta do servidor — o que o
+servidor decide já está nas 20 asserções acima.
 
-Roteiro: dois navegadores, mesma empresa de Demais Regimes com janeiro e
-fevereiro preenchidos e fechados. Um reabre janeiro com justificativa; o
-outro, sem recarregar, tenta salvar fevereiro. Esperado: aviso de conflito
-com opção de recarregar, e nenhum dado perdido em silêncio.
+### Contagem de requisições das operações novas
+
+| Ação | Requisições | Rota |
+|---|---|---|
+| Fechar competência | **1** | `rpc/fechar_competencia` |
+| Reabrir competência | **1** | `rpc/reabrir_competencia` |
+| Abrir a auditoria | **1** | `fechamento_log` |
+
+### 6.5 — a mensagem de mês fechado não se disfarça de erro de permissão
+
+A trigger `lanc_protege_fechado` recusa com o código **42501**, o mesmo da
+RLS. Sem tratamento, o usuário leria "Seu perfil não permite esta alteração.
+Fale com o administrador" — e falar com o administrador não resolveria nada,
+porque o que ele precisa é reabrir a competência.
+
+Passando o texto e o código que a trigger devolve de verdade:
+
+```
+competência FECHADA: reabra antes de alterar os valores        (42501)
+  → "Esta competência está FECHADA. Reabra pelo botão ↺ Reabrir
+     — com justificativa — antes de alterar os valores."
+
+o estado de fechamento só muda por fechar_competencia()...     (42501)
+  → mesma mensagem
+```
+
+Confirmado que **não** caiu na regra de RLS, que vem logo depois na tabela.
+
+### A tela nunca mostra fechado o que o servidor recusou
+
+Com as funções do repo devolvendo erro:
+
+| Cenário | Título na tela | Estado depois |
+|---|---|---|
+| Conflito ao reabrir | "Alterado por outro usuário" · carimbo `NÃO SALVO` | continua **fechado** |
+| Servidor recusa o fechamento | "Não foi possível salvar" com o texto do servidor | continua **aberto** |
+
+É o que impede a repetição do padrão da variante, em que a tela dizia "salvo"
+enquanto a gravação falhava.
+
+### Aviso da cadeia de ICMS
+
+Com janeiro fechado e fevereiro com apuração, `pedirReabertura` abriu o
+diálogo "Reabrir JANEIRO/2026" listando **FEV/2026** sob o aviso de que a
+cadeia será afetada, e recusou a confirmação com motivo de 2 caracteres antes
+de chamar o servidor.
 
 ---
+
+## O que só duas pessoas logadas provam
+
+Falta a passagem manual do critério 8 com **duas pessoas ao mesmo tempo**: uma
+reabre janeiro enquanto a outra trabalha em fevereiro. O servidor já recusa a
+gravação conflitante (verificado em SQL) e a tela já reage ao conflito
+(verificado acima) — o que falta é ver os dois juntos, com dois JWTs reais.
+
+Roteiro pronto em [`roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
 
 ## Desvios do plano
 

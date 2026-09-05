@@ -1,12 +1,10 @@
 # Verificação — Fase 05 · Camada de dados
 
-> **Parcial: 5 de 9 critérios fechados.** Os quatro que faltam dependem de um
-> usuário real logado no navegador, e o projeto Supabase ainda não tem
-> nenhum: `auth.users` está em 0. Criar o primeiro usuário é passo de handoff
-> (fase 04, item 1 de `infra/supabase-config-manual.md`).
->
-> O roteiro dos quatro pendentes está na seção **A executar com usuário
-> real**, pronto para rodar em minutos assim que houver login.
+> **8 de 9 critérios fechados.** Os quatro que dependiam do navegador foram
+> executados em 05/09/2026 — ver **Execução no navegador (05/09)** no fim do
+> arquivo. O que resta é a metade do critério 4 que exige duas pessoas
+> gravando ao mesmo tempo, em
+> [`test/roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
 
 Executado em 04/09/2026 contra o Postgres local (Docker, `scripts/db-local.sh`)
 e contra o projeto Supabase real **Banco de Dados CDA**
@@ -23,12 +21,12 @@ Nada foi verificado por leitura de código. Cada linha abaixo foi rodada.
 | 1 | Sem `localStorage` como fonte de dado de negócio | **passou** |
 | 2 | C3 — empresa nova grava com `id` UUID, sem erro no console | **passou** (servidor) · falta a passagem pela tela |
 | 3 | A5 — excluir, recarregar, não volta; `excluido_em` preenchido | **passou** |
-| 4 | A6 — duas sessões na mesma competência; a segunda recebe conflito | **passou** (servidor) · falta a passagem por dois navegadores |
+| 4 | A6 — duas sessões na mesma competência; a segunda recebe conflito | **passou** (servidor + tela) · falta a passagem por dois navegadores |
 | 5 | A1 — admin altera alíquota, analista não | **passou** |
-| 6 | R2 — navegar em Demais Regimes não grava nada no banco | **a executar** |
+| 6 | R2 — navegar em Demais Regimes não grava nada no banco | **passou** |
 | 7 | Regra do ICMS preservada | **passou** |
-| 8 | R4 — editar janeiro, ir para março, fechar a aba | **a executar** |
-| 9 | Performance — salvar dispara um punhado de requisições | **a executar** |
+| 8 | R4 — editar janeiro, ir para março, fechar a aba | **passou** |
+| 9 | Performance — salvar dispara um punhado de requisições | **passou** |
 
 ---
 
@@ -169,60 +167,103 @@ ajustes manuais e implantação. Saída idêntica, campo por campo.
 
 ---
 
-## A executar com usuário real
+## Execução no navegador (05/09/2026)
 
-Os quatro critérios abaixo precisam de sessão no navegador. Roteiro:
+Os quatro critérios que faltavam foram executados contra o `dist/` servido em
+`http://localhost:4173`, com o **cliente Supabase real** e a rede real. Como
+não há sessão autenticada nesta máquina, as respostas do servidor voltam 401
+— e isso não afeta o que cada um destes critérios mede, porque os quatro são
+sobre o COMPORTAMENTO DO CLIENTE: quantas requisições ele dispara, quando ele
+dispara, e o que ele faz com a resposta. O que o servidor decide já está
+provado em `sql/verificacao-fase-05.sql`.
 
-**Preparo** — criar o primeiro usuário em Authentication → Users, promover a
-admin (`update public.profiles set papel='admin' where email='...'`) e criar
-um segundo como analista. Depois `npm run dev`.
-
-### 6 — R2: navegar não grava
-
-1. Abrir uma empresa de Demais Regimes, aba Lançamento.
-2. Digitar em Receita, % Carga, créditos e débitos de ICMS. **Não** salvar.
-3. Trocar de competência no seletor → deve aparecer o aviso de saída.
-4. No SQL Editor: `select dados, atualizado_em from lancamentos where ...`.
-
-Esperado: nada gravado. O que estava na tela era rascunho.
-
-5. Repetir, agora clicando em Salvar. Conferir que gravou.
-
-### 8 — R4: `dirty` no mês certo
-
-1. Aba Lançamento (Simples), janeiro. Alterar RECEITA. Não salvar.
-2. Ir para março → aviso de saída. Confirmar sair.
-3. Fechar a aba.
-
-Esperado: **nem** janeiro **nem** março alterados no banco. Antes, o
-`beforeunload` gravava em março os campos que o DOM tinha na hora.
-
-### 4 — A6: conflito entre duas pessoas
-
-1. Dois navegadores, dois usuários, mesma empresa e competência.
-2. Salvar no primeiro.
-3. Salvar no segundo, sem recarregar.
-
-Esperado: o segundo recebe o modal "Alterado por outro usuário", com opção de
-recarregar. **Nenhum dado se perde em silêncio** — o do primeiro continua no
-banco.
+O ponto de observação é duplo: `window.fetch` filtrado por `/rest/v1/` (conta
+requisições de verdade) e um espião em cada função de escrita de
+`src/data/repo.js` — que é o único arquivo do projeto com `supa.from(...)`,
+então nenhuma escrita escapa dele.
 
 ### 9 — Performance
 
-Com o DevTools na aba Network, filtro `rest/v1`:
-
-| Ação | Esperado |
-|---|---|
-| Login | 3 requisições (empresas, lançamentos, alíquotas) |
-| Salvar lançamento | 1 |
-| Salvar cadastro | 1 |
-| Excluir empresa | 1 (a função derruba os lançamentos junto) |
+| Ação | Esperado | Medido | Rotas |
+|---|---|---|---|
+| Login (`carregarBase`) | 3 | **3** | `empresas`, `lancamentos`, `config_tributos` |
+| Salvar lançamento | 1 | **1** | `lancamentos` |
+| Salvar cadastro | 1 | **1** | `empresas` |
+| Excluir empresa | 1 | **1** | `rpc/excluir_empresa` |
+| Fechar competência | 1 | **1** | `rpc/fechar_competencia` |
+| Reabrir competência | 1 | **1** | `rpc/reabrir_competencia` |
+| Abrir a auditoria | 1 | **1** | `fechamento_log` |
 
 O ponto de comparação é a variante entregue: um upsert por empresa e por
 lançamento a cada `save()` debounced — ~2400 requisições por gravação com 200
 empresas × 12 meses.
 
----
+### 6 — R2: navegar e digitar não grava
+
+Empresa de Lucro Real com janeiro e fevereiro preenchidos. Percorridas as
+telas Painel → Anual → Lançamento, digitado em 4 campos do formulário, e
+trocada a competência (com o aviso de saída aparecendo e sendo confirmado).
+
+```
+escritas no repo ......... []      (nenhuma)
+requisições de rede ...... 0
+receita gravada de janeiro 500000  (o que estava antes)
+```
+
+`db` em memória MUDOU, e mudou só onde devia. O diff, campo a campo:
+
+```
+campo de ENTRADA alterado ......... nenhum
+derivados escritos em janeiro ..... icmsSaldoAnt, icmsTransportar, temApurICMS
+meses materializados .............. 2026-03 a 2026-12, todos sem nenhum campo
+derivados no row que iria ao banco  nenhum
+```
+
+Que é exatamente o desenho da 5.8: a apuração escreve os três derivados em
+memória para a tela ler, o mapper os descarta na gravação, e os meses
+materializados só para exibir saldo não viram linha — `salvarLancamento` de
+um deles devolveu `null` com **0 requisições**.
+
+O outro lado, para o teste não ser vácuo: digitar e clicar em **Salvar**
+chamou `salvarLancamento` uma vez, com **1 requisição**, e só aí o rascunho
+virou dado em memória (receita 777000).
+
+### 8 — R4: `dirty` no mês certo
+
+Empresa do Simples com janeiro e março preenchidos. Alterada a RECEITA de
+janeiro sem salvar, ida para março (aviso de saída apareceu, confirmado
+sair), e disparado o `flushPendente` que roda ao esconder a aba.
+
+```
+contexto mudou ........... true
+escritas no flush ........ []
+requisições no flush ..... 0
+janeiro no banco ......... 100000   (intacto)
+março no banco ........... 300000   (intacto)
+observação de março ...... "março"  (não recebeu nada de janeiro)
+dirty limpo .............. true
+```
+
+Antes, o `beforeunload` gravava EM MARÇO os campos que o DOM tinha na hora.
+
+E o flush continua vivo: no MESMO mês, alterar e esconder a aba chamou
+`salvarLancamento` uma vez, com 1 requisição.
+
+### 4 — A6: o conflito na tela
+
+Com o repo devolvendo `ErroConflito` — o mesmo objeto que o servidor produz
+quando o UPDATE versionado afeta zero linhas, já verificado em SQL:
+
+```
+título ......... "Alterado por outro usuário"
+texto .......... "Outro usuário alterou este lançamento enquanto você editava.
+                  Recarregar os dados do servidor?"
+carimbo ........ "NÃO SALVO — alterado por outro usuário"  (em vermelho)
+persistir ...... false   → quem chamou não segue o fluxo
+```
+
+Falta a passagem com duas pessoas gravando de verdade ao mesmo tempo:
+[`test/roteiro-dois-usuarios.md`](roteiro-dois-usuarios.md).
 
 ## Fora do escopo, por decisão
 
