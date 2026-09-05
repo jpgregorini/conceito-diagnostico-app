@@ -2,6 +2,17 @@
 
 **Estimativa:** 7-9h · **Depende de:** 05 · **Destrava:** 07
 
+> **Concluída em 05/09/2026.** Os 8 critérios de saída passaram; só o critério
+> 8 tem uma passagem manual pendente — o comportamento da tela de uma segunda
+> pessoa durante uma reabertura, que precisa de dois logins reais. O registro
+> completo, com números, está em
+> [`test/verificacao-fase-06.md`](../test/verificacao-fase-06.md).
+>
+> Quatro coisas mudaram em relação ao plano, e estão em **Decisões tomadas na
+> execução**: o arquivo SQL virou `007`, a trilha ficou somente-leitura para
+> quem usa o sistema, o log foi denormalizado, e "persistir a cadeia de ICMS"
+> deixou de fazer sentido depois da 5.8.
+
 ---
 
 ## Objetivo
@@ -103,6 +114,59 @@ test/unit/snapshot.test.js
 6. **Justificativa** — reabrir sem preencher o motivo é recusado.
 7. **Bloqueio no servidor** — tentar `update` em `dados` de lançamento fechado pelo console do Supabase → **erro**.
 8. **Cadeia de ICMS** — fechar janeiro, conferir o saldo em fevereiro; reabrir janeiro, confirmar o aviso e o recálculo de fevereiro.
+
+---
+
+## Decisões tomadas na execução
+
+### O arquivo virou `sql/007_fechamento.sql`
+
+O plano dizia `005_fechamento_log.sql`. Os números 005 e 006 já tinham sido
+gastos (`005_lint_endpoints`, `006_exclusao`), e renumerar migration já
+aplicada é pior do que a numeração ficar fora do texto do plano.
+
+### A trilha ficou somente-leitura para quem usa o sistema
+
+A policy `log_all` da fase 01 era `for all`: qualquer analista podia dar
+UPDATE ou DELETE na própria trilha pelo PostgREST. Virou SELECT, e a escrita
+passou a ser exclusividade das funções `security definer`. Não estava no
+plano — sem isso o critério 4 seria decorativo, porque um log que o auditado
+reescreve não prova nada.
+
+### `empresa_id`, `ano` e `mes` foram denormalizados no log
+
+A tela de auditoria filtra por empresa e por período. Buscar isso por join com
+`lancamentos` faria a trilha herdar o filtro de soft delete da outra tabela, e
+o histórico de uma empresa excluída sumiria do relatório — que é justamente
+quando alguém vai querer consultá-lo. Pelo mesmo motivo o FK deixou de ser
+`on delete cascade`.
+
+### "Recalcular e persistir a cadeia" (6.6) perdeu a segunda metade
+
+Não há o que persistir. Desde a 5.8 os campos derivados de ICMS
+(`icmsSaldoAnt`, `icmsTransportar`, `temApurICMS`) vivem só em memória e são
+descartados pelo mapper na gravação — foi essa mudança que fez o "renderizar
+grava" parar de acontecer. Persistir agora reintroduziria o defeito que a
+fase anterior removeu. A reabertura recalcula a cadeia na hora, avisa quais
+competências serão afetadas e registra o evento no log.
+
+### Meses fechados antes desta fase: ficou o caminho que não inventa história
+
+O item 6.1 mandava confirmar com o contador e não escolher sozinho. Foi
+implementado o comportamento reversível — recalcular pela tabela vigente e
+**marcar "sem snapshot" na tela** — e a decisão está registrada, com as três
+alternativas e o custo de cada uma, em
+[`docs/10-debitos-conhecidos.md`](10-debitos-conhecidos.md), item 1.7.
+Semear snapshot retroativo grava como fato uma suposição sobre número fiscal;
+isso não se faz sem quem responde pelo número.
+
+### A regra que decide número saiu do `app.js`
+
+`src/data/fechamento.js` guarda, como funções puras, as duas decisões da fase
+que mudam valor na tela: de onde vêm as alíquotas de um lançamento e quais
+competências dependem de uma reabertura. Mesmo motivo da apuração de ICMS na
+fase 05 — `app.js` não carrega fora do navegador, e regra que decide número
+fiscal sem teste é regra que muda sozinha.
 
 ---
 

@@ -165,11 +165,12 @@ function rowToEmpresa(row) {
 const DERIVADOS_LANCAMENTO = ['icmsSaldoAnt', 'icmsTransportar', 'temApurICMS'];
 
 /* Metadados que o repo pendura no objeto em memória. São COLUNA, não
-   conteúdo: `_id` é a chave primária e `_versao` é o carimbo de
-   concorrência. Sem esta lista eles entrariam no jsonb na segunda gravação
+   conteúdo: `_id` é a chave primária, `_versao` é o carimbo de
+   concorrência e `_snapshot` (6.1) são as alíquotas congeladas no
+   fechamento. Sem esta lista eles entrariam no jsonb na segunda gravação
    — e a partir daí cada save carregaria a versão da vez anterior dentro do
    próprio dado. */
-const META_LANCAMENTO = ['_id', '_versao'];
+const META_LANCAMENTO = ['_id', '_versao', '_snapshot'];
 
 /* Campos numéricos por formato. Existe para o mapper saber o que converter
    sem OLHAR o conteúdo do jsonb — ver armadilha 3 no cabeçalho. */
@@ -264,20 +265,25 @@ function lancamentoToRow(lanc, ctx) {
   dados.regime = formato;
 
   const f = l.fechamento || {};
-  /* A trilha (`log`) fica no jsonb até a fase 06 mover para
-     `fechamento_log`. NÃO é reconstruída vazia: foi exatamente isso que a
-     variante fazia — `log:[]` a cada carga — e destruía o histórico. */
-  if (Array.isArray(f.log) && f.log.length) dados.fechamentoLog = f.log;
+  /* 6.2 — a trilha SAIU do jsonb: quem a guarda agora é `fechamento_log`,
+     escrito só pelas funções do servidor. Um log dentro do próprio dado que
+     ele deveria auditar nunca teve como provar nada.
+     `logLegado` é o que já estava gravado em bases anteriores. É devolvido
+     ao jsonb sem ser tocado — nunca cresce, nunca é criado vazio, e some
+     apagá-lo seria destruir histórico numa migração de formato. */
+  if (Array.isArray(f.logLegado) && f.logLegado.length) dados.fechamentoLog = f.logLegado;
   else delete dados.fechamentoLog;
 
+  /* 6.5 — `fechado`, `fechado_em`, `fechado_por` e `tributos_snapshot` NÃO
+     saem daqui. O estado de fechamento passou a mudar só por
+     `fechar_competencia()` / `reabrir_competencia()`, e a trigger
+     `lanc_protege_fechado` recusa qualquer UPDATE que mexa neles por fora —
+     mandá-los faria toda gravação de mês fechado ser recusada. */
   return {
     empresa_id: ctx.empresaId,
     ano: ctx.ano,
     mes: ctx.mes,
     dados,
-    fechado: !!f.fechado,
-    fechado_em: f.em || null,
-    fechado_por: f.por || null,
   };
 }
 
@@ -298,11 +304,19 @@ function rowToLancamento(row) {
       fechado: !!row.fechado,
       em: row.fechado_em || undefined,
       por: row.fechado_por || undefined,
-      log: Array.isArray(dados.fechamentoLog) ? dados.fechamentoLog : [],
+      /* 6.2 — a trilha VIVA vem de `fechamento_log`, carregada sob demanda
+         pela tela de histórico. O que sobrou aqui é o que bases antigas
+         gravaram no jsonb, preservado sob outro nome para não se misturar
+         com a trilha do servidor nem ser reescrito por engano. */
+      logLegado: Array.isArray(dados.fechamentoLog) ? dados.fechamentoLog : undefined,
     };
   }
   l._id = row.id;
   l._versao = row.atualizado_em || null;
+  /* 6.1 — alíquotas congeladas no fechamento. `null` significa competência
+     fechada ANTES da fase 06: a tela marca "sem snapshot" em vez de fingir
+     que o número histórico é reproduzível. */
+  l._snapshot = Array.isArray(row.tributos_snapshot) ? row.tributos_snapshot : null;
   return l;
 }
 

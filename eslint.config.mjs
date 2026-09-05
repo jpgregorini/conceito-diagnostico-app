@@ -43,8 +43,15 @@ const G_DATA_REPO = ro([
   'novoId', 'listarEmpresas', 'obterEmpresa', 'salvarEmpresa', 'excluirEmpresa',
   'restaurarEmpresa', 'listarLancamentos', 'listarTodosLancamentos', 'salvarLancamento',
   'excluirLancamento', 'listarTributos', 'invalidarTributos', 'salvarTributos', 'carregarBase',
+  // FASE 06 — fechamento e trilha vêm do servidor, por função nomeada.
+  'fecharCompetencia', 'reabrirCompetencia', 'listarAuditoria',
 ]);
-const G_DATA = { ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_ICMS, ...G_DATA_REPO };
+const G_DATA_FECHAMENTO = ro([
+  'aliquotasDoLancamento', 'fechadoSemSnapshot', 'competenciasDependentes',
+]);
+const G_DATA = {
+  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_ICMS, ...G_DATA_FECHAMENTO, ...G_DATA_REPO,
+};
 const G_AUTH_UI = ro([
   'authInit', 'bootApp', 'authBadge', 'logout', 'sincronizarCampoUsuario', 'showLogin',
   'showEsqueci', 'showNovaSenha', 'showErroConfig', 'doLogin', 'doEsqueci', 'doNovaSenha',
@@ -118,6 +125,11 @@ export default [
   },
   {
     files: ['src/data/icms.js'],
+    languageOptions: { globals: { ...G_DATA_MAPPER } },
+  },
+  {
+    // FASE 06 — usa compDeChave para ler a chave 'AAAA-MM'; nada além disso.
+    files: ['src/data/fechamento.js'],
     languageOptions: { globals: { ...G_DATA_MAPPER } },
   },
   {

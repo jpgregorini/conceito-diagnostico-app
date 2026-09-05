@@ -82,6 +82,26 @@ Funciona hoje. Vira problema no dia em que o escritório precisar de relatório 
 
 ---
 
+### 1.7 — Meses fechados antes do registro de alíquotas `[decisão pendente da fase 06]`
+
+**O que mudou.** A partir da fase 06, fechar uma competência de Lucro Real/Presumido **congela** a tabela de alíquotas daquele momento. Alterar uma alíquota depois não mexe mais no DRE de nenhum mês já fechado — ele continua reproduzível, e a tela diz de onde veio cada número.
+
+**O que ficou pendente.** Os meses que já estavam fechados **antes** dessa mudança não têm essa foto: ninguém registrou quais alíquotas valiam quando eles foram fechados. Hoje o sistema recalcula esses meses pela tabela vigente e **marca "sem snapshot" na tela**, junto do aviso de que os valores podem não ser os do fechamento original.
+
+**A decisão é do contador**, porque muda número histórico:
+
+| Caminho | O que acontece | Custo |
+|---|---|---|
+| **Deixar como está** (atual) | O mês antigo mostra o número recalculado, sinalizado como sem foto. Nada é inventado. | 0 |
+| **Semear a foto na migração** (fase 07) | Assume-se que as alíquotas de hoje eram as de então e grava-se isso como se fosse fato. | 2-3h |
+| **Semear com a tabela de uma data informada** | O contador informa quais alíquotas valiam em cada período, e a migração usa isso. | 4-6h + o levantamento |
+
+Escolhemos o primeiro por ser o único que não inventa história. Os outros dois só fazem sentido se o escritório souber, com documento, quais alíquotas valiam — e nesse caso o terceiro é o certo, não o segundo.
+
+**Impacto.** Baixo se o escritório está começando a usar o sistema agora (nenhum mês fechado antes). Cresce com o volume de fechamentos anteriores à migração.
+
+---
+
 ## 2. Segurança e privacidade
 
 ### 2.1 — Consulta de CNPJ contradiz o que a tela diz
@@ -198,6 +218,7 @@ Achado durante a fase 02, ao converter esse botão para a nova forma de tratar c
 | 2.3 CSP | Médio | 10-14h |
 | 1.5 Matriz e filial | Baixo hoje | 8-12h |
 | 3.1 Monolito residual | Baixo | 20-30h |
+| 1.7 Fechamentos sem foto de alíquota (decisão do contador) | Depende do histórico | 0 a 6h |
 | 3.4 Interface trava no PDF | Baixo | 3-4h |
 | 1.3 Campos sem documentação | Baixo | 1-2h |
 | 3.5 Duplicidade de cadastro | Baixo | 2-3h |

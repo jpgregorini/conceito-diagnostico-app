@@ -214,21 +214,63 @@ test('campo de texto do formulário não é convertido para número', () => {
 
 /* ---------------- fechamento e trilha ---------------- */
 
-test('fechamento vira coluna e a trilha sobrevive à ida e volta', () => {
-  const log = [{ acao: 'fechado', em: '2026-02-01T12:00:00Z', por: 'Maria' }];
+/* FASE 06 — o estado de fechamento SAIU da linha de gravação. A trigger
+   `lanc_protege_fechado` recusa qualquer UPDATE que mexa em `fechado`,
+   `fechado_em` ou `fechado_por`; mandá-los faria toda gravação de mês
+   fechado ser recusada pelo banco. */
+test('a gravação NÃO carrega o estado de fechamento — ele só muda por RPC', () => {
   const row = m.lancamentoToRow(
-    { receita: 1, fechamento: { fechado: true, em: log[0].em, por: 'Maria', log } },
+    { receita: 1, fechamento: { fechado: true, em: '2026-02-01T12:00:00Z', por: 'Maria' } },
     { empresaId: 'emp', ano: 2026, mes: 0, regimeFiscal: 'Lucro Real' },
   );
-  assert.equal(row.fechado, true);
-  assert.equal(row.fechado_por, 'Maria');
+  assert.equal(row.fechado, undefined);
+  assert.equal(row.fechado_em, undefined);
+  assert.equal(row.fechado_por, undefined);
+  assert.equal(row.tributos_snapshot, undefined, 'o snapshot é do servidor, não do cliente');
   assert.equal(row.dados.fechamento, undefined, 'fechamento não se duplica no jsonb');
+});
 
-  const volta = m.rowToLancamento({ ...row, id: 'lid', atualizado_em: 'v1' });
+test('a leitura remonta o fechamento a partir das COLUNAS', () => {
+  const volta = m.rowToLancamento({
+    id: 'lid',
+    atualizado_em: 'v1',
+    dados: { receita: 1 },
+    fechado: true,
+    fechado_em: '2026-02-01T12:00:00Z',
+    fechado_por: 'Maria',
+  });
   assert.equal(volta.fechamento.fechado, true);
   assert.equal(volta.fechamento.por, 'Maria');
-  assert.deepEqual(puro(volta.fechamento.log), log, 'a trilha NÃO é reconstruída vazia');
   assert.equal(volta._versao, 'v1');
+});
+
+/* A trilha antiga vivia dentro do jsonb do próprio dado auditado. A fase 06
+   moveu a trilha VIVA para `fechamento_log`, mas o que já estava gravado não
+   pode evaporar numa mudança de formato. */
+test('trilha de base antiga é preservada na ida e volta, e nunca criada vazia', () => {
+  const log = [{ acao: 'fechado', em: '2026-02-01T12:00:00Z', por: 'Maria' }];
+  const volta = m.rowToLancamento({
+    id: 'lid',
+    atualizado_em: 'v1',
+    dados: { receita: 1, fechamentoLog: log },
+    fechado: true,
+  });
+  assert.deepEqual(puro(volta.fechamento.logLegado), log);
+  assert.equal(volta.fechamento.log, undefined, 'a trilha viva não vem mais do jsonb');
+
+  const row = m.lancamentoToRow(volta, {
+    empresaId: 'emp',
+    ano: 2026,
+    mes: 0,
+    regimeFiscal: 'Lucro Real',
+  });
+  assert.deepEqual(puro(row.dados.fechamentoLog), log, 'o histórico antigo não foi destruído');
+
+  const semTrilha = m.lancamentoToRow(
+    { receita: 1, fechamento: { fechado: true } },
+    { empresaId: 'emp', ano: 2026, mes: 0, regimeFiscal: 'Lucro Real' },
+  );
+  assert.equal(semTrilha.dados.fechamentoLog, undefined, 'não se inventa trilha vazia');
 });
 
 test('lançamento aberto não ganha objeto de fechamento do nada', () => {

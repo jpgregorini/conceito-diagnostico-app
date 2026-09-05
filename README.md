@@ -19,7 +19,7 @@ docs/           Arquitetura do trabalho, uma fase por arquivo (00 a 10)
 referencia/     CONGELADO — entrega original do cliente. Nunca editar.
 src/            Código da aplicação — index.html, app.js, security/, auth/ e data/
 vendor/         Bibliotecas inline, sem CDN — pdf.js, pdf.worker.js, html2canvas, supabase-js
-sql/            Migrations do Supabase (001-006) + verificações + local/ com o stub de teste
+sql/            Migrations do Supabase (001-007) + verificações + local/ com o stub de teste
 supabase/       Edge Functions (admin-create-user)
 scripts/        Build, paridade, sintaxe SQL, banco local, vendor, servidor e lint
 infra/          Infra contratada, configuração manual da Supabase e (fase 08) deploy
@@ -103,12 +103,21 @@ negócio.
 | `src/data/client.js` | O cliente Supabase. Único `createClient` do projeto — auth e dados compartilham. Traduz erro de rede e de RLS para português. |
 | `src/data/mapper.js` | Conversão app ↔ Postgres. É onde mora a conversão de mês (chave `'AAAA-MM'` 1-based ↔ coluna `mes` 0-based) e a regra de o que pode entrar no `jsonb`. |
 | `src/data/icms.js` | Apuração do saldo credor de ICMS, pura. Antes escrevia no dado durante o render. |
+| `src/data/fechamento.js` | As duas regras da fase 06 que decidem NÚMERO: de onde vêm as alíquotas de um lançamento (snapshot ou tabela vigente) e quais competências dependem de uma reabertura. Puras. |
 | `src/data/repo.js` | Único ponto do código com `supa.from(...)`. Todo SELECT filtra `excluido_em`; todo UPDATE é condicionado a `atualizado_em`. |
 
 **Gravar é sempre explícito e de uma linha.** Não existe mais `save()`
 reescrevendo a base: salvar um lançamento é uma requisição, salvar um cadastro
 é uma requisição. Excluir é `excluir_empresa()` no servidor — ver o cabeçalho
 de `sql/006_exclusao.sql` para o porquê de ser função e não `update`.
+
+**Fechar e reabrir competência também são funções do servidor.** Desde a fase
+06, `fechar_competencia()` muda o estado, congela as alíquotas vigentes em
+`tributos_snapshot` e grava `fechamento_log` na mesma transação — não existe
+caminho em que o mês feche e a trilha não registre. Quem fechou vem de
+`auth.uid()`, não de um nome mandado pelo cliente. Uma trigger recusa
+qualquer `UPDATE` que altere os dados de um mês fechado, e a trilha é
+somente-leitura para `authenticated`.
 
 ### Por que não minificamos
 
@@ -157,7 +166,11 @@ pela metade.
 | `003_config_tributos.sql` | Tira a tabela de alíquotas do navegador (A1). |
 | `004_soft_delete.sql` | `excluido_em`, carimbo `atualizado_em` confiável e índices. |
 | `005_lint_endpoints.sql` | Fecha os endpoints RPC apontados pelo advisor da Supabase. |
+| `006_exclusao.sql` | Exclusão como função nomeada. A RLS recusa um `update` que torne a linha invisível a quem escreveu — o cabeçalho explica. |
+| `007_fechamento.sql` | Snapshot de alíquotas, trilha de fechamento com motivo, e o bloqueio de escrita em competência fechada. |
 | `verificacao-fase-03.sql` | Roda os critérios de saída da fase 03 como asserções. |
+| `verificacao-fase-05.sql` | Idem, fase 05 (identificador, exclusão, trava, alíquotas). |
+| `verificacao-fase-06.sql` | Idem, fase 06 (snapshot, trilha, justificativa, bloqueio). |
 | `local/000_supabase_stub.sql` | **Só para Postgres local.** Nunca rodar num projeto Supabase. |
 
 ### Projeto Supabase
@@ -166,7 +179,7 @@ pela metade.
 organização *Conceito Diagnóstico App* (plano pro). É o ambiente de **dev**;
 não existe projeto de produção ainda (fase 08).
 
-As migrations `001`–`005` estão aplicadas lá e registradas no histórico de
+As migrations `001`–`007` estão aplicadas lá e registradas no histórico de
 migrations do projeto.
 
 ### Banco de ensaio local

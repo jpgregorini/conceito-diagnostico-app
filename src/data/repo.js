@@ -203,8 +203,12 @@ async function listarTodosLancamentos() {
    materializa os 12 meses do ano para a tela mostrar o saldo anterior de um
    mês vazio (comportamento antigo, preservado de propósito) — mas gravar
    isso encheria a base de linhas de nada. */
-function lancamentoVazio(row) {
-  if (row.fechado || row.fechado_em) return false;
+function lancamentoVazio(row, lanc) {
+  /* 6.5 — `fechado` saiu da linha de gravação (o estado só muda pelas
+     funções nomeadas), então a checagem passa a olhar o objeto em memória.
+     Mês fechado nunca é "vazio": ele tem uma trilha atrás. */
+  const f = (lanc || {}).fechamento;
+  if (f && (f.fechado || f.em)) return false;
   for (const [k, v] of Object.entries(row.dados || {})) {
     if (k === 'regime') continue; //  discriminador não é conteúdo
     if (v === null || v === undefined || v === '' || v === 0) continue;
@@ -231,7 +235,7 @@ async function salvarLancamento(empresa, ano, mes, lanc) {
   });
 
   if (!l._id) {
-    if (lancamentoVazio(row)) return null;
+    if (lancamentoVazio(row, l)) return null;
     try {
       const linhas = exigirOk(
         await tabela('lancamentos').insert(row).select(),
@@ -269,6 +273,95 @@ async function excluirLancamento(lanc) {
   );
   if (!n) throw new ErroConflito('Outro usuário alterou este lançamento enquanto você editava.');
   return true;
+}
+
+/* ---------- Fechamento (fase 06) ---------- */
+
+/* Traduz o `erro` que as funções do servidor devolvem. Elas NÃO levantam
+   exceção para conflito — devolvem `ok:false`, porque conflito de edição é
+   desfecho previsto, não falha. Só o que é falha vira `throw`. */
+function exigirFechamentoOk(resposta, oQue) {
+  const r = resposta || {};
+  if (r.ok) return r;
+  if (r.erro === 'conflito')
+    throw new ErroConflito('Outro usuário alterou esta competência enquanto você editava.');
+  if (r.erro === 'nao_encontrado')
+    throw new ErroDados('Esta competência não existe mais no servidor. Recarregue a página.');
+  if (r.erro === 'ja_fechado')
+    throw new ErroDados('Esta competência já foi fechada por outra pessoa. Recarregue a página.');
+  if (r.erro === 'ja_aberto')
+    throw new ErroDados('Esta competência já foi reaberta por outra pessoa. Recarregue a página.');
+  throw new ErroDados('Não foi possível ' + (oQue || 'concluir') + '. Tente de novo.');
+}
+
+/**
+ * 6.1 / 6.2 — fecha uma competência. Uma chamada só: o servidor muda o
+ * estado, congela as alíquotas vigentes e grava a trilha na MESMA
+ * transação. Não existe caminho em que o mês feche e o log não registre.
+ *
+ * Quem fecha vem de `auth.uid()` no servidor. O cliente não manda nome
+ * nenhum — era isso que permitia fechar em nome de outra pessoa.
+ */
+async function fecharCompetencia(lanc) {
+  if (!lanc || !lanc._id) throw new ErroDados('Grave o lançamento antes de fechar a competência.');
+  const r = exigirFechamentoOk(
+    exigirOk(
+      await supaCliente().rpc('fechar_competencia', {
+        p_lancamento_id: lanc._id,
+        p_versao: lanc._versao || null,
+      }),
+      'fechar competência',
+    ),
+    'fechar a competência',
+  );
+  return {
+    versao: r.versao || null,
+    em: r.em || null,
+    por: r.por || '',
+    snapshot: Array.isArray(r.snapshot) ? r.snapshot : null,
+  };
+}
+
+/* 6.3 — reabrir exige justificativa. A validação existe nos dois lados: aqui
+   para não gastar um round-trip, e no servidor porque é lá que a regra vale. */
+async function reabrirCompetencia(lanc, motivo) {
+  if (!lanc || !lanc._id) throw new ErroDados('Esta competência ainda não existe no servidor.');
+  const texto = String(motivo == null ? '' : motivo).trim();
+  if (texto.length < 5)
+    throw new ErroDados('Escreva o motivo da reabertura (pelo menos 5 caracteres).');
+  const r = exigirFechamentoOk(
+    exigirOk(
+      await supaCliente().rpc('reabrir_competencia', {
+        p_lancamento_id: lanc._id,
+        p_motivo: texto,
+        p_versao: lanc._versao || null,
+      }),
+      'reabrir competência',
+    ),
+    'reabrir a competência',
+  );
+  return { versao: r.versao || null, snapshot: Array.isArray(r.snapshot) ? r.snapshot : null };
+}
+
+/**
+ * 6.4 — os últimos eventos da trilha, do mais recente para o mais antigo.
+ *
+ * Lê `fechamento_log` DIRETO, sem join com `lancamentos`: a competência e a
+ * empresa estão denormalizadas na própria linha (007). Um join faria a
+ * trilha herdar o filtro de soft delete da outra tabela, e o histórico de
+ * uma empresa excluída sumiria do relatório — que é justamente quando
+ * alguém vai querer consultá-lo.
+ */
+async function listarAuditoria(filtro) {
+  const f = filtro || {};
+  let consulta = tabela('fechamento_log')
+    .select('id,lancamento_id,empresa_id,ano,mes,acao,em,por,por_id,motivo')
+    .order('em', { ascending: false })
+    .limit(Math.min(Number(f.limite) || 100, 500));
+  if (f.empresaId) consulta = consulta.eq('empresa_id', exigirUUID(f.empresaId, 'empresa'));
+  if (f.de) consulta = consulta.gte('em', f.de);
+  if (f.ate) consulta = consulta.lte('em', f.ate);
+  return exigirOk(await consulta, 'carregar auditoria') || [];
 }
 
 /* ---------- Tributos (5.7 / A1) ---------- */

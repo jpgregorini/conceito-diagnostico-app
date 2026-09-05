@@ -47,6 +47,8 @@ const FONTES_APP = [
   // antes do repo. Tudo antes do app.js, pela mesma razão do bloco acima.
   'src/data/mapper.js',
   'src/data/icms.js',
+  // FASE 06 — depende de compDeChave (mapper) e é lido pelo app.js.
+  'src/data/fechamento.js',
   'src/data/repo.js',
   'src/app.js',
 ];

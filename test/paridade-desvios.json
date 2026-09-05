@@ -557,6 +557,86 @@
       ],
       "onclickDelta": -1,
       "onclickMotivo": "Saiu o botão \"↺ Desfazer restauração\" do rodapé, junto com a restauração de backup pela tela. Nenhum handler inline novo: a camada de dados não tem UI própria."
+    },
+    "06": {
+      "titulo": "Auditoria e fechamento",
+      "funcoesAdicionadas": [
+        {
+          "nome": "aliquotasDoLancamento",
+          "motivo": "6.1 — decide se o mês usa o snapshot congelado ou a tabela vigente; pura, para ser testável fora do navegador"
+        },
+        {
+          "nome": "fechadoSemSnapshot",
+          "motivo": "6.1 — mês fechado antes desta fase não tem o que congelar; a tela precisa dizer isso"
+        },
+        {
+          "nome": "competenciasDependentes",
+          "motivo": "6.6 — quais competências o saldo credor de ICMS afeta quando esta é reaberta"
+        },
+        {
+          "nome": "exigirFechamentoOk",
+          "motivo": "6.2 — conflito de edição é desfecho previsto (ok:false), não exceção; só o que é falha vira throw"
+        },
+        {
+          "nome": "fecharCompetencia",
+          "motivo": "6.1/6.2 — RPC que muda estado, congela alíquotas e grava a trilha na mesma transação"
+        },
+        {
+          "nome": "reabrirCompetencia",
+          "motivo": "6.3 — RPC de reabertura, exige justificativa e preserva o snapshot"
+        },
+        {
+          "nome": "listarAuditoria",
+          "motivo": "6.4 — lê fechamento_log direto, sem join, para a trilha não herdar o soft delete de lancamentos"
+        },
+        {
+          "nome": "tributosDoLancamento",
+          "motivo": "6.1 — resolve a tabela vigente a partir de db e delega a regra para src/data/fechamento.js"
+        },
+        {
+          "nome": "semSnapshot",
+          "motivo": "6.1 — atalho de tela para fechadoSemSnapshot"
+        },
+        {
+          "nome": "origemAliquotas",
+          "motivo": "6.1 — frase que diz de onde saiu cada imposto, ao lado do número"
+        },
+        {
+          "nome": "alternarFechamento",
+          "motivo": "6.2 — ponto único das duas telas; fechar e reabrir deixaram de ser o mesmo toggle"
+        },
+        {
+          "nome": "fecharDaTela",
+          "motivo": "6.2 — grava o lançamento se preciso e chama a função nomeada do servidor"
+        },
+        {
+          "nome": "pedirReabertura",
+          "motivo": "6.3/6.6 — pede o motivo e lista as competências que a cadeia de ICMS vai afetar"
+        },
+        {
+          "nome": "confirmarReabertura",
+          "motivo": "6.3 — confirma a reabertura e recalcula a cadeia em memória"
+        },
+        {
+          "nome": "competenciasAfetadas",
+          "motivo": "6.6 — formata para a tela o que competenciasDependentes devolve"
+        },
+        {
+          "nome": "tabelaEventos",
+          "motivo": "6.2 — tabela de eventos da trilha, compartilhada pelo histórico do mês"
+        },
+        {
+          "nome": "viewAuditoria",
+          "motivo": "6.4 — tela de auditoria com filtro por empresa e período"
+        },
+        {
+          "nome": "carregarAuditoria",
+          "motivo": "6.4 — busca os eventos no servidor; render() é síncrono, a trilha chega depois"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": -1,
+      "onclickMotivo": "O botão \"Histórico\" do fechamento passou de onclick para data-act — era o único handler inline que a fase 06 tocaria. Os dois onclick de fechar/reabrir continuam onde estavam; trocá-los seria mexer em markup que esta fase não precisa reescrever."
     }
   }
 }

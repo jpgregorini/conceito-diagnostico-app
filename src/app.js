@@ -7,7 +7,7 @@ const COMPOSICAO=[['valorDeclarado','VALOR DECLARADO'],['receitasCartao','RECEIT
 const CC=['#4472C4','#ED7D31','#A5A5A5','#FFC000','#5B9BD5','#70AD47','#264478','#9E480E'];
 
 let db={empresas:[]};
-let state={nav:'cad-empresas', empId:null, view:'painel', ano:new Date().getFullYear(), mes:new Date().getMonth(), comp:'m'+new Date().getMonth(), gAno:new Date().getFullYear(), gMes:new Date().getMonth(), filtro:{nome:'',codigo:'',resp:'',status:'',ativo:''}, diagBusca:'', navOpen:{'Cadastros':true,'Diagnósticos':true,'Gestão':true}};
+let state={nav:'cad-empresas', empId:null, view:'painel', ano:new Date().getFullYear(), mes:new Date().getMonth(), comp:'m'+new Date().getMonth(), gAno:new Date().getFullYear(), gMes:new Date().getMonth(), filtro:{nome:'',codigo:'',resp:'',status:'',ativo:''}, aud:{empresaId:'',de:'',ate:''}, diagBusca:'', navOpen:{'Cadastros':true,'Diagnósticos':true,'Gestão':true}};
 const TRIMESTRES={t1:[0,1,2],t2:[3,4,5],t3:[6,7,8],t4:[9,10,11]};
 const TRI_LABEL={t1:'1º TRIMESTRE',t2:'2º TRIMESTRE',t3:'3º TRIMESTRE',t4:'4º TRIMESTRE'};
 function compIsTri(c){ return typeof c==='string' && c[0]==='t'; }
@@ -217,6 +217,14 @@ const ACOES_CLIQUE = {
   salvarNovoUsuario: ()=> salvarNovoUsuario(),
   mudarPapel:    (el)=> mudarPapel(el.dataset.id),
   mudarAtivo:    (el)=> mudarAtivo(el.dataset.id),
+  // FASE 06 — fechamento e auditoria. Mesma tabela, mesmo motivo: nada de
+  // handler inline em markup montado por string.
+  fecharPopup:          ()=> closePopup(),
+  confirmarReabertura:(el)=> confirmarReabertura(+el.dataset.ano, +el.dataset.mes),
+  verLogFechamento:     ()=> verLogFechamento(),
+  verLogFechamentoComp: ()=> verLogFechamento(compMonths(state.comp)[0]),
+  auditoriaFiltrar:     ()=> carregarAuditoria(),
+  auditoriaIrPara:   (el)=> irParaDiag(el.dataset.id, el.dataset.ano, 'm'+el.dataset.mes),
 };
 function despachar(ev){
   const el = ev.target.closest && ev.target.closest('[data-act]');
@@ -337,7 +345,7 @@ const TABS=[{v:'painel',lab:'Painel do mês'},{v:'anual',lab:'Painel anual'},{v:
 const NAVDEF=[
   {t:'Cadastros', items:[{n:'cad-empresas',ic:'🏢',lab:'Empresas'}]},
   {t:'Diagnósticos', items:[{n:'diag-simples',ic:'📊',lab:'Simples Nacional'},{n:'diag-demais',ic:'📈',lab:'Demais Regimes'}]},
-  {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'}]},
+  {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'},{n:'auditoria',ic:'🧾',lab:'Auditoria de Fechamento'}]},
 ];
 function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
 // FASE 04 — o grupo Administração é acrescentado à definição, não injetado por
@@ -368,7 +376,7 @@ function renderTop(){
     tabs.innerHTML=tabsView.map(t=>`<button class="tab ${state.view===t.v?'active':''}" onclick="setView('${t.v}')">${t.lab}</button>`).join('')+`<button class="tab" style="color:var(--muted)" onclick="voltarLista()">✕ Trocar empresa</button>`;
   }else{
     tabs.style.display='none';
-    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema']};
+    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'auditoria':['Gestão › Auditoria de Fechamento','Quem fechou, quando, e por que reabriu'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema']};
     const m=map[state.nav]||['Diagnóstico Conceito',''];
     $('#tbTitle').textContent=m[0]; $('#tbSub').textContent=m[1];
   }
@@ -386,6 +394,9 @@ function render(){
   if(!empresaAtualValida()){ renderTop(); toast('A empresa selecionada não existe mais — voltando à lista.','err'); c.innerHTML=viewEmpresas(); return; }
   if(state.nav==='cad-empresas'){ c.innerHTML = state.empId ? viewCadastro() : viewEmpresas(); if(state.empId)initCadPdf(); return; }
   if(state.nav==='gestao'){ c.innerHTML=viewGestao(); return; }
+  // 6.4 — a tela desenha o esqueleto e a trilha chega depois: a consulta é
+  // ao servidor, e render() é síncrono desde sempre.
+  if(state.nav==='auditoria'){ c.innerHTML=viewAuditoria(); carregarAuditoria(); return; }
   if(state.nav&&state.nav.indexOf('diag')===0){
     if(!state.empId){ c.innerHTML=viewDiagHome(); return; }
     const mapS={painel:viewPainel,anual:viewAnual,lancamento:viewLancamento,historico:viewHistorico,pdf:viewPDF,cadastro:viewCadastro};
@@ -482,10 +493,39 @@ function drGetLanc(e,a,m){ if(!e.lancamentos)e.lancamentos={}; const k=keyMes(a,
 // gravava — `drCalcComp`, `viewDemaisHistorico` e `viewDemaisLancamento`
 // chamavam isto durante o render, e o "Salvar" era decorativo.
 function recalcSaldoICMS(e, ano){ aplicarApuracaoICMSEmMemoria(e, ano); }
+/* --------- 6.1: competência fechada usa o snapshot, aberta usa a vigente ---------
+ * Os 7 impostos de Demais Regimes NÃO são persistidos: `drCalc` os recalcula
+ * a partir da carga tributária e da tabela de alíquotas. Enquanto essa tabela
+ * era sempre "a que vale hoje", alterar uma alíquota mudava o DRE de todo mês
+ * já fechado — sem trilha, sem aviso e sem como reproduzir o número antigo.
+ *
+ * `fechar_competencia()` congela as alíquotas vigentes em `tributos_snapshot`.
+ * A partir daqui a origem do número é explícita.
+ *
+ * A REGRA está em src/data/fechamento.js, pura e testada. O que fica aqui é
+ * só de onde vem a tabela vigente — que é `db`, e é justamente o que
+ * impediria a regra de ser testada fora do navegador. */
+function tributosDoLancamento(l){
+  return aliquotasDoLancamento(l, (db.config&&db.config.impostos)||[]);
+}
+/* Fechado ANTES da fase 06: não há o que congelar retroativamente sem
+ * inventar história. O número é recalculado pela tabela vigente e a tela
+ * DIZ isso — ver docs/10-debitos-conhecidos.md, decisão pendente do contador. */
+function semSnapshot(l){ return fechadoSemSnapshot(l); }
+/* Uma frase dizendo de onde saiu cada número. É o que separa "o DRE mudou"
+ * de "o DRE mudou e ninguém sabe por quê". */
+function origemAliquotas(l){
+  const f=l&&l.fechamento;
+  if(f&&f.fechado&&Array.isArray(l._snapshot)&&l._snapshot.length)
+    return 'Alíquotas <b>congeladas no fechamento</b> de '+esc(fmtDT(f.em))+' — alterar a tabela hoje não muda este mês.';
+  if(semSnapshot(l))
+    return '<b>⚠️ Sem snapshot:</b> mês fechado antes do registro de alíquotas. Os valores acima usam a tabela <b>vigente hoje</b> e podem não ser os do fechamento original.';
+  return 'Alíquotas da <b>tabela vigente</b>. Elas serão congeladas quando a competência for fechada.';
+}
 function drCalc(e,l){
   const receita=Number(l.receita)||0;
   const carga=Number(l.cargaTributaria)||0;
-  const impCalc=impostosCalc(receita, carga);
+  const impCalc=impostosCalc(receita, carga, tributosDoLancamento(l));
   const impMap={}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
   const val=k=>{ const m=Number(l[k]); if(m)return m; return impMap[k]||0; };
   const iss=val('iss'),icms=val('icms'),ipi=val('ipi'),cofins=val('cofins'),pis=val('pis'),csll=val('csll'),irpj=val('irpj');
@@ -519,7 +559,9 @@ function drCalcComp(e,ano,comp){
   agg.icmsSaldoAnt=parts[0].icmsSaldoAnt||0;                       // saldo anterior = do 1º mês do período
   agg.creditoICMS=parts[parts.length-1].creditoICMS;              // ICMS a transportar = saldo do último mês (saldo credor, não soma)
   agg.aliqEfetiva= agg.receita>0 ? agg.totalImpostos/agg.receita : 0;
-  const imps=(db.config&&db.config.impostos)||[]; const linMap={}; parts.forEach(p=>p.impCalc.linhas.forEach(x=>linMap[x.nome]=(linMap[x.nome]||0)+x.valor));
+  // 6.1 — a lista de linhas do trimestre segue a origem do 1º mês: se ele
+  // está fechado, é o snapshot dele que nomeia e pondera os impostos.
+  const imps=tributosDoLancamento(drGetLanc(e,ano,months[0])); const linMap={}; parts.forEach(p=>p.impCalc.linhas.forEach(x=>linMap[x.nome]=(linMap[x.nome]||0)+x.valor));
   agg.impCalc={ linhas: imps.map(im=>({nome:im.nome,aliquota:im.aliquota,valor:linMap[im.nome]||0})), total:agg.totalImpostos, base:agg.base, somaAliq:imps.reduce((a,b)=>a+(b.aliquota||0),0) };
   return agg;
 }
@@ -534,27 +576,35 @@ function drCompSelector(){
 function drFechamentoBar(e){
   const comp=state.comp, tri=compIsTri(comp), fechado=compFechado(e,state.ano,comp);
   const st = fechado?'FECHADO':(tri?'AGUARDANDO OS 3 MESES':'ABERTO');
+  const l=tri?null:drGetLanc(e,state.ano,compMonths(comp)[0]);
+  // 6.1 — quem fecha precisa enxergar de onde vêm os 7 impostos daquele mês.
+  const marca = l&&semSnapshot(l)
+    ? `<span class="badge prej" title="Mês fechado antes do registro de alíquotas; os impostos usam a tabela vigente hoje">sem snapshot</span>`
+    : (l&&l.fechamento&&l.fechamento.fechado
+        ? `<span class="badge" title="Alíquotas congeladas no fechamento">alíquotas congeladas</span>` : '');
   return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
     ${!tri?(can('fechar')?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:`<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`):''}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${compLabel(comp)}/${state.ano}</div>
-      <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st}</div></div>
-    <button class="btn sm ${fechado?'':'btn-off'}" style="margin-left:auto" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
+      <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st} ${marca}</div></div>
+    <div style="margin-left:auto;display:flex;gap:8px">
+      ${l&&l._id?`<button class="btn out sm" data-act="verLogFechamentoComp">Histórico</button>`:''}
+      <button class="btn sm ${fechado?'':'btn-off'}" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o período para liberar o DRE'}">📄 Gerar DRE</button>
+    </div>
   </div></div>`;
 }
-function toggleFechamentoComp(){ if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return; const e=getEmp(); if(!e||compIsTri(state.comp))return; const m=compMonths(state.comp)[0]; const l=drGetLanc(e,state.ano,m); if(!l.fechamento)l.fechamento={fechado:false,log:[]}; const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString(); f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
-  persistirLancamento(e,state.ano,m).then(ok=>{
-    if(!ok){ /* desfaz o que não foi gravado: a tela não pode mostrar fechado o que o servidor recusou */
-      f.fechado=!f.fechado; f.log.pop(); render(); return; }
-    render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok'); }); }
+function toggleFechamentoComp(){
+  const e=getEmp(); if(!e||compIsTri(state.comp))return;
+  alternarFechamento(e, state.ano, compMonths(state.comp)[0]);
+}
 function drImpostosTabela(e,l){
-  const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0);
+  const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0, tributosDoLancamento(l));
   const rows=impCalc.linhas.map(x=>{ const k=DR_IMP_KEYS[(x.nome||'').toUpperCase()]; const man=k&&Number(l[k])>0; return {nome:x.nome, aliquota:x.aliquota, valor: man?Number(l[k]):x.valor, manual:!!man}; });
   const total=rows.reduce((a,b)=>a+b.valor,0);
   return `<table class="tbl"><thead><tr><th style="text-align:left">Imposto</th><th>Alíquota</th><th>Valor</th></tr></thead><tbody>
     ${rows.map(x=>`<tr><td style="text-align:left">${esc(x.nome)}${x.manual?' <span class="badge prej">manual</span>':''}</td><td>${fmtPct(x.aliquota)}</td><td>${fmtBRL(x.valor)}</td></tr>`).join('')}
     <tr class="total"><td style="text-align:left">TOTAL DE IMPOSTOS</td><td>${fmtPct(impCalc.somaAliq)}</td><td>${fmtBRL(total)}</td></tr>
   </tbody></table>
-  <div class="hint" style="margin-top:10px">Pela carga: base = (Receita × % carga) ÷ Σ alíquotas = <b>${fmtBRL(impCalc.base)}</b>. Valores marcados <b>manual</b> foram sobrescritos.</div>`;
+  <div class="hint" style="margin-top:10px">Pela carga: base = (Receita × % carga) ÷ Σ alíquotas = <b>${fmtBRL(impCalc.base)}</b>. Valores marcados <b>manual</b> foram sobrescritos.<br>${origemAliquotas(l)}</div>`;
 }
 const DR_CRED=[['creditoICMS','CRÉDITO DE ICMS'],['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']];
 function viewDemaisLancamento(){
@@ -762,24 +812,208 @@ function fechamentoBar(e){
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${MESES[state.mes]}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${fechado?'FECHADO':'ABERTO'}${f.em?` <span style="font-weight:400;color:var(--muted);font-size:11px">· ${fmtDT(f.em)}${f.por?(' por '+esc(f.por)):''}</span>`:''}</div></div>
     <div style="margin-left:auto;display:flex;gap:8px">
-      ${f.log&&f.log.length?`<button class="btn out sm" onclick="verLogFechamento()">Histórico</button>`:''}
+      ${l._id?`<button class="btn out sm" data-act="verLogFechamento">Histórico</button>`:''}
       <button class="btn sm ${fechado?'':'btn-off'}" ${fechado?'':'disabled'} data-act="abrirDRE" data-id="${esc(e.id)}" title="${fechado?'Gerar DRE':'Feche o mês para liberar o DRE'}">📄 Gerar DRE</button>
     </div>
   </div></div>`;
 }
 function toggleFechamento(){
-  if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return;
-  const e=getEmp(); if(!e)return; const l=getLanc(e,state.ano,state.mes); if(!l.fechamento)l.fechamento={fechado:false,log:[]};
-  const f=l.fechamento; const quem=usuarioAtual()||e.responsavel||'não informado'; const agora=new Date().toISOString();
-  f.fechado=!f.fechado; f.em=agora; f.por=quem; (f.log=f.log||[]).push({acao:f.fechado?'fechado':'reaberto',em:agora,por:quem});
-  persistirLancamento(e,state.ano,state.mes).then(ok=>{
-    if(!ok){ f.fechado=!f.fechado; f.log.pop(); render(); return; }
-    render(); toast(f.fechado?('✓ Fechamento registrado ('+quem+')'):'Fechamento reaberto','ok');
-  });
+  const e=getEmp(); if(!e)return;
+  alternarFechamento(e, state.ano, state.mes);
 }
-function verLogFechamento(){
-  const e=getEmp(); const l=getLancRO(e,state.ano,state.mes); const log=(l.fechamento&&l.fechamento.log)||[];
-  openPopup('Histórico de fechamento · '+MESES[state.mes]+'/'+state.ano, `<table class="tbl"><thead><tr><th style="text-align:left">Ação</th><th style="text-align:left">Quando</th><th style="text-align:left">Quem</th></tr></thead><tbody>${log.slice().reverse().map(x=>`<tr><td style="text-align:left"><span class="statusbadge ${x.acao==='fechado'?'st-fechado':'st-aberto'}">${x.acao}</span></td><td style="text-align:left">${fmtDT(x.em)}</td><td style="text-align:left">${esc(x.por||'—')}</td></tr>`).join('')||'<tr><td colspan=3 style="color:#94a3b8">Sem registros.</td></tr>'}</tbody></table>`);
+
+/* --------- 6.2: fechar e reabrir deixam de ser um flag no jsonb ---------
+ * Antes, "fechar" era: mexer no objeto em memória, empurrar uma linha num
+ * array dentro do PRÓPRIO dado auditado e mandar tudo num UPDATE. Quem
+ * fechava vinha de `usuarioAtual() || e.responsavel || 'não informado'` — um
+ * nome, não uma identidade, e com dois fallbacks que podiam gravar no log o
+ * nome de outra pessoa.
+ *
+ * Agora cada transição é UMA chamada nomeada ao servidor, que muda o estado,
+ * congela as alíquotas e grava a trilha na mesma transação, com
+ * `por_id = auth.uid()`. O cliente não manda nome nenhum, e nenhum caminho
+ * do app escreve `fechamento_log` — a trigger `lanc_protege_fechado` recusa
+ * qualquer tentativa de mexer nisso por fora. */
+function alternarFechamento(e, ano, mes){
+  if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return;
+  const l=getLanc(e,ano,mes);
+  if(l.fechamento&&l.fechamento.fechado) pedirReabertura(e,ano,mes);
+  else fecharDaTela(e,ano,mes);
+}
+
+async function fecharDaTela(e,ano,mes){
+  const l=getLanc(e,ano,mes);
+  /* Só existe fechamento de linha que existe. Um mês nunca gravado é gravado
+     primeiro — e um mês REALMENTE vazio não vira linha (5.3), então não há
+     o que fechar. */
+  if(!l._id){
+    const ok=await persistirLancamento(e,ano,mes);
+    if(!ok) return;
+    if(!l._id){ toast('Nada a fechar: preencha e salve o lançamento primeiro.','err'); return; }
+  }
+  const ok=await gravarComAviso(async ()=>{
+    const r=await fecharCompetencia(l);
+    l.fechamento={fechado:true, em:r.em, por:r.por,
+                  logLegado:(l.fechamento||{}).logLegado};
+    l._versao=r.versao; l._snapshot=r.snapshot;
+    return true;
+  }, 'fechamento de '+MESES[mes]+'/'+ano);
+  if(!ok) return;
+  render();
+  toast('✓ Fechamento registrado ('+(l.fechamento.por||usuarioAtual())+')','ok');
+}
+
+/* --------- 6.3 + 6.6: reabrir pede motivo e avisa quem depende ---------
+ * A justificativa é exigida nos dois lados; a do servidor é a que vale.
+ * O aviso da cadeia de ICMS existe porque reabrir janeiro MUDA fevereiro: o
+ * saldo credor só atravessa o mês quando o anterior está fechado. Com 10-15
+ * pessoas, isso acontece enquanto outra pessoa trabalha em fevereiro. */
+function pedirReabertura(e,ano,mes){
+  const afetadas=competenciasAfetadas(e,ano,mes);
+  openPopup('Reabrir '+MESES[mes]+'/'+ano,
+    `<div style="font-size:13px;line-height:1.6">
+      <p>Reabrir devolve a competência para edição e <b>fica registrado</b>: quem reabriu, quando e por quê.</p>
+      ${afetadas.length?`<div class="card" style="border-left:4px solid var(--amber);margin:12px 0"><div class="body" style="font-size:12px">
+        <b>⚠️ A cadeia de ICMS será afetada.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
+        <div style="margin-top:6px;font-weight:700">${afetadas.map(x=>esc(x)).join(' · ')}</div>
+        <div style="margin-top:6px;color:var(--muted)">Se outra pessoa estiver trabalhando nessas competências, avise antes.</div>
+      </div></div>`:''}
+      <div class="field" style="margin-top:12px"><label>Motivo da reabertura</label>
+        <textarea id="motivoReabertura" rows="3" placeholder="Ex.: retificação da GIA de janeiro"></textarea></div>
+      <div id="motivoMsg" style="font-size:12px;color:var(--red);min-height:16px"></div>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:8px">
+        <button class="btn out" data-act="fecharPopup">Cancelar</button>
+        <button class="btn danger" data-act="confirmarReabertura" data-ano="${ano}" data-mes="${mes}">Reabrir competência</button>
+      </div>
+    </div>`);
+  const t=document.getElementById('motivoReabertura'); if(t)t.focus();
+}
+async function confirmarReabertura(ano,mes){
+  const e=getEmp(); if(!e)return;
+  const campo=document.getElementById('motivoReabertura');
+  const motivo=campo?String(campo.value||'').trim():'';
+  if(motivo.length<5){
+    const m=document.getElementById('motivoMsg');
+    if(m)m.textContent='Escreva o motivo (pelo menos 5 caracteres).';
+    return;
+  }
+  const l=getLanc(e,ano,mes);
+  const ok=await gravarComAviso(async ()=>{
+    const r=await reabrirCompetencia(l, motivo);
+    /* O snapshot NÃO é apagado: fica para comparar o que mudou desde o
+       fechamento. Quem apaga é o próximo fechamento, que carimba outro. */
+    l.fechamento={fechado:false, em:undefined, por:undefined,
+                  logLegado:(l.fechamento||{}).logLegado};
+    l._versao=r.versao; l._snapshot=r.snapshot;
+    return true;
+  }, 'reabertura de '+MESES[mes]+'/'+ano);
+  if(!ok) return;
+  closePopup();
+  /* 6.6 — a cadeia é recalculada na hora. Os derivados de ICMS vivem só em
+     memória desde a 5.8, então não há o que persistir: o que o plano chamava
+     de "persistir a cadeia" virou recalcular e mostrar. */
+  if(isDemais(e)) anosDeLancamento(e).forEach(a=>recalcSaldoICMS(e,a));
+  render();
+  toast('Competência reaberta — motivo registrado no log','ok');
+}
+/* Competências posteriores que dependem do saldo credor deste mês. Lista o
+ * que existe DE VERDADE, em ordem: um aviso genérico ("pode afetar meses
+ * seguintes") ninguém lê. */
+function competenciasAfetadas(e,ano,mes){
+  if(!isDemais(e)) return [];
+  return competenciasDependentes(e.lancamentos, ano, mes, 12)
+    .map(c=>MESES_ABR[c.mes]+'/'+c.ano);
+}
+
+/* --------- 6.2 / 6.4: o histórico passa a vir da TABELA ---------
+ * `verLogFechamento` lia um array em memória — o mesmo que era zerado a cada
+ * carregamento. Agora consulta `fechamento_log`, que é escrito só pelo
+ * servidor e que ninguém do escritório consegue alterar. */
+async function verLogFechamento(mes){
+  const e=getEmp(); if(!e)return;
+  const m=(mes==null?state.mes:+mes);
+  const l=getLancRO(e,state.ano,m);
+  openPopup('Histórico de fechamento · '+MESES[m]+'/'+state.ano,
+    '<div style="color:#94a3b8;font-size:13px">Carregando…</div>');
+  let eventos=[];
+  try{
+    eventos=(await listarAuditoria({empresaId:e.id, limite:200}))
+      .filter(x=>x.ano===state.ano && x.mes===m);
+  }catch(err){
+    console.error('histórico de fechamento', err);
+    $('#popBody').innerHTML='<div style="color:var(--red);font-size:13px">'+esc((err&&err.message)||String(err))+'</div>';
+    return;
+  }
+  const legado=(l.fechamento&&l.fechamento.logLegado)||[];
+  $('#popBody').innerHTML=tabelaEventos(eventos)+
+    (legado.length?`<div class="hint" style="margin-top:12px"><b>Registros anteriores à trilha no servidor</b> (guardados junto do lançamento):<br>${legado.slice().reverse().map(x=>esc(x.acao+' · '+fmtDT(x.em)+' · '+(x.por||'—'))).join('<br>')}</div>`:'');
+}
+function tabelaEventos(eventos){
+  return `<table class="tbl"><thead><tr><th style="text-align:left">Ação</th><th style="text-align:left">Quando</th><th style="text-align:left">Quem</th><th style="text-align:left">Motivo</th></tr></thead><tbody>${
+    eventos.map(x=>`<tr><td style="text-align:left"><span class="statusbadge ${x.acao==='fechado'?'st-fechado':'st-aberto'}">${esc(x.acao)}</span></td><td style="text-align:left">${esc(fmtDT(x.em))}</td><td style="text-align:left">${esc(x.por||'—')}</td><td style="text-align:left">${esc(x.motivo||'—')}</td></tr>`).join('')
+    ||'<tr><td colspan=4 style="color:#94a3b8">Sem registros.</td></tr>'}</tbody></table>`;
+}
+
+/* ---------- 6.4: AUDITORIA DE FECHAMENTO ----------
+ * Substitui o `verLogFechamento` que lia array em memória. Aqui a trilha é
+ * a do servidor: os últimos eventos de todas as empresas, com filtro por
+ * empresa e por período. Visível para admin e analista — neste cliente os
+ * dois têm o mesmo escopo, e auditoria que só o chefe enxerga não ajuda
+ * quem precisa explicar o próprio fechamento. */
+function viewAuditoria(){
+  const a=state.aud;
+  const empresas=db.empresas.filter(e=>e.razaoSocial).sort((x,y)=>String(x.razaoSocial).localeCompare(String(y.razaoSocial)));
+  return `<div class="card"><div class="body">
+    <div class="rowsplit">
+      <div class="field"><label>Empresa</label>
+        <select id="audEmpresa"><option value="">Todas</option>${empresas.map(e=>`<option value="${escAttr(e.id)}" ${a.empresaId===e.id?'selected':''}>${esc(e.razaoSocial)}</option>`).join('')}</select></div>
+      <div class="field"><label>De</label><input id="audDe" type="date" value="${escAttr(a.de||'')}"></div>
+      <div class="field"><label>Até</label><input id="audAte" type="date" value="${escAttr(a.ate||'')}"></div>
+      <div class="field" style="display:flex;align-items:flex-end"><button class="btn" data-act="auditoriaFiltrar">Filtrar</button></div>
+    </div>
+    <div class="hint" style="margin-top:8px">Últimos 100 eventos, do mais recente para o mais antigo. A trilha é gravada pelo servidor e <b>não pode ser alterada pelo sistema</b> — nem por administrador.</div>
+  </div></div>
+  <div class="card" style="margin-top:14px"><div class="body" id="audBody">
+    <div style="color:#94a3b8;font-size:13px">Carregando…</div>
+  </div></div>`;
+}
+async function carregarAuditoria(){
+  const alvo=document.getElementById('audBody'); if(!alvo)return;
+  const sel=document.getElementById('audEmpresa'), de=document.getElementById('audDe'), ate=document.getElementById('audAte');
+  if(sel) state.aud.empresaId=sel.value||'';
+  if(de)  state.aud.de=de.value||'';
+  if(ate) state.aud.ate=ate.value||'';
+  alvo.innerHTML='<div style="color:#94a3b8;font-size:13px">Carregando…</div>';
+  let linhas=[];
+  try{
+    linhas=await listarAuditoria({
+      empresaId: state.aud.empresaId||null,
+      /* O filtro do formulário é DATA e a coluna é timestamptz: sem o fim do
+         dia, "até 05/09" descartaria tudo que aconteceu no dia 5. */
+      de:  state.aud.de  ? state.aud.de+'T00:00:00' : null,
+      ate: state.aud.ate ? state.aud.ate+'T23:59:59.999' : null,
+      limite: 100,
+    });
+  }catch(err){
+    console.error('auditoria', err);
+    alvo.innerHTML='<div style="color:var(--red);font-size:13px">'+esc((err&&err.message)||String(err))+'</div>';
+    return;
+  }
+  const nome=new Map(db.empresas.map(e=>[e.id, e.razaoSocial||'(sem nome)']));
+  alvo.innerHTML=linhas.length?`<table class="tbl"><thead><tr>
+      <th style="text-align:left">Empresa</th><th>Competência</th><th>Ação</th>
+      <th style="text-align:left">Quem</th><th style="text-align:left">Quando</th><th style="text-align:left">Motivo</th></tr></thead><tbody>
+    ${linhas.map(x=>`<tr>
+      <td style="text-align:left">${x.empresa_id&&nome.has(x.empresa_id)
+        ? `<button class="btn out sm" data-act="auditoriaIrPara" data-id="${escAttr(x.empresa_id)}" data-ano="${escAttr(String(x.ano))}" data-mes="${escAttr(String(x.mes))}">${esc(nome.get(x.empresa_id))}</button>`
+        : `<span style="color:var(--muted)">${esc(x.empresa_id?'empresa excluída':'—')}</span>`}</td>
+      <td>${x.mes!=null?MESES_ABR[x.mes]:'—'}/${esc(String(x.ano==null?'—':x.ano))}</td>
+      <td><span class="statusbadge ${x.acao==='fechado'?'st-fechado':'st-aberto'}">${esc(x.acao)}</span></td>
+      <td style="text-align:left">${esc(x.por||'—')}</td>
+      <td style="text-align:left;font-size:11px">${esc(fmtDT(x.em))}</td>
+      <td style="text-align:left;font-size:11px">${esc(x.motivo||'—')}</td></tr>`).join('')}
+  </tbody></table>`
+  :'<div style="color:#94a3b8;font-size:13px">Nenhum fechamento registrado no período.</div>';
 }
 
 /* ---------- GESTÃO DE FECHAMENTO ---------- */

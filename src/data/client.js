@@ -81,6 +81,13 @@ const ERROS_DADOS = [
     /failed to fetch|networkerror|network request failed|load failed|fetch failed/i,
     'Sem conexão com o servidor. Suas alterações NÃO foram gravadas — verifique a internet e tente de novo.',
   ],
+  /* 6.5 — vem ANTES da regra de RLS: a trigger `lanc_protege_fechado` também
+     usa o código 42501, e "seu perfil não permite" mandaria a pessoa falar
+     com o administrador quando o que ela precisa é reabrir a competência. */
+  [
+    /compet[êe]ncia fechada|estado de fechamento/i,
+    'Esta competência está FECHADA. Reabra pelo botão ↺ Reabrir — com justificativa — antes de alterar os valores.',
+  ],
   [
     /row-level security|violates row-level security|permission denied|42501|pgrst301|jwt|not authorized/i,
     'Seu perfil não permite esta alteração. Se precisar dela, fale com o administrador.',
