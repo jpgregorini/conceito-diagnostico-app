@@ -45,11 +45,15 @@ passo() { echo; echo "=== $*"; }
 # ---------------------------------------------------------------------------
 FALTAM=0
 TOTAL=0
+NOMES_FALTA=()
 checa() { # checa "<descrição>" <comando...>
   local desc="$1"; shift
   TOTAL=$((TOTAL + 1))
   if "$@" >/dev/null 2>&1; then printf '  ok     %s\n' "$desc"
-  else printf '  FALTA  %s\n' "$desc"; FALTAM=$((FALTAM + 1)); fi
+  else
+    printf '  FALTA  %s\n' "$desc"
+    FALTAM=$((FALTAM + 1)); NOMES_FALTA+=("$desc")
+  fi
 }
 sshd_diz() { sshd -T 2>/dev/null | grep -qx "$1"; }
 ufw_ativo() { ufw status 2>/dev/null | head -1 | grep -qiE 'active|ativo'; }
@@ -83,7 +87,13 @@ confere_tudo() {
     echo "PROVISIONAMENTO COMPLETO — $TOTAL de $TOTAL."
     return 0
   fi
-  echo "INCOMPLETO — $((TOTAL - FALTAM)) de $TOTAL. Os $FALTAM com FALTA acima não estão de pé."
+  echo "INCOMPLETO — $((TOTAL - FALTAM)) de $TOTAL."
+  # Repetido aqui embaixo de propósito: a lista de 19 itens fica longe do fim,
+  # e quem lê um `tail` do log — que é o que o roteiro manda fazer — enxerga só
+  # esta parte. Foi assim que a primeira execução real terminou com duas falhas
+  # invisíveis.
+  echo "NÃO ESTÃO DE PÉ:"
+  for n in "${NOMES_FALTA[@]}"; do echo "  - $n"; done
   echo "Rode de novo: é idempotente, o que já está pronto não é refeito."
   return 1
 }
