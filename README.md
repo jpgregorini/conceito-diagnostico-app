@@ -346,3 +346,4 @@ A tag `v0-entrega` marca o estado exato do material recebido, antes de qualquer 
 ```bash
 git show v0-entrega --stat
 ```
+# conceito-diagnostico-app
