@@ -8,7 +8,7 @@
  * saída fica aberto sem ninguém notar. Este script pergunta ao servidor.
  *
  *   npm run check:auth
- *   npm run check:auth https://conceitodiagnostic.com.br
+ *   npm run check:auth https://appconceito.com.br
  *
  * O comprimento mínimo de senha só é sondável sem sessão enquanto o cadastro
  * público estiver ABERTO. Fechado ele — que é o certo — é preciso uma conta

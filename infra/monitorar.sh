@@ -14,7 +14,7 @@
 # se houver MTA. Ver infra/README.md.
 set -uo pipefail
 
-DOMINIO="${DOMINIO:-conceitodiagnostic.com.br}"
+DOMINIO="${DOMINIO:-appconceito.com.br}"
 ENV_FILE="${ENV_FILE:-/etc/diagnostico/monitor.env}"
 # shellcheck disable=SC1090
 [[ -r "$ENV_FILE" ]] && . "$ENV_FILE"

@@ -23,7 +23,7 @@ import { connect } from 'node:tls';
 
 const args = process.argv.slice(2);
 const INSEGURO = args.includes('--inseguro');
-const ALVO = (args.find((a) => !a.startsWith('--')) || 'https://conceitodiagnostic.com.br').replace(
+const ALVO = (args.find((a) => !a.startsWith('--')) || 'https://appconceito.com.br').replace(
   /\/+$/,
   '',
 );

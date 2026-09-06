@@ -1,15 +1,16 @@
 # Verificação — Fase 08 · Deploy na VPS
 
-Executado em 05/09/2026. A VPS de produção **ainda não existe**: nada foi
-provisionado, o DNS não aponta e não há certificado. O que existe é a fase
+Executado em 05/09/2026. A VPS existe (Hostinger KVM 1, **Ubuntu 22.04**) mas
+**ainda não foi provisionada**: o DNS não aponta e não há certificado. O
+domínio é `appconceito.com.br`. O que existe é a fase
 inteira escrita e **exercitada fora dela** — em contêineres, com o `dist` de
 verdade.
 
 > **Por que isso não é "verificado por leitura".** Cada script desta fase rodou:
-> o `provision.sh` montou uma Ubuntu 24.04 do zero (duas vezes, para provar
+> o `provision.sh` montou uma Ubuntu 22.04 do zero (duas vezes, para provar
 > idempotência), o nginx serviu o arquivo real por HTTPS, o `deploy.sh`
 > publicou, recusou um build quebrado e desfez sozinho uma publicação que não
-> conferiu, e um backup foi gerado e **restaurado**. Três defeitos apareceram
+> conferiu, e um backup foi gerado e **restaurado**. Quatro defeitos apareceram
 > nesse caminho — estão nomeados abaixo. Nenhum apareceria lendo o código.
 
 O que resta é o que exige a máquina, o domínio e as contas do João:
@@ -42,13 +43,14 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 |---|---|
 | `nginx:1.27-alpine` com o `dist` real, certificado autoassinado | headers, redirect, HTTP/2, compressão, `nginx -t` |
 | `nginx:1.27` (Debian) + `deploy.sh` | publicar, recusar, conferir, desfazer, rollback |
-| `ubuntu:24.04` + `provision.sh` | a máquina inteira, duas vezes |
+| `ubuntu:22.04` + `provision.sh` | a máquina inteira, duas vezes — a mesma versão da VPS |
+| `ubuntu:22.04` + nginx 1.18 da distribuição | a configuração de produção servindo o `dist` por HTTPS |
 | `postgres:17` + `restaurar-teste.sh` | um backup gerado e reaberto |
 | Navegador, contra o nginx do contêiner | as violações reais da CSP |
 
 ---
 
-## Os três defeitos que a execução encontrou
+## Os quatro defeitos que a execução encontrou
 
 ### 1. O rollback oferecia voltar para o release **reprovado**
 
@@ -112,6 +114,38 @@ Decisão consciente, registrada — não esquecimento.
 
 ---
 
+### 4. A conferência pós-deploy podia aprovar **outro servidor**
+
+O `deploy.sh` conferia o release pedindo `https://appconceito.com.br/health` da
+própria VPS e olhando o código HTTP. Rodando isso na 22.04, a linha saiu
+verde — e estava olhando para outro lugar. O domínio, antes de o DNS ser
+apontado, responde numa **página estacionada da hospedagem**:
+
+```
+$ curl -o /dev/null -w "%{http_code} %{size_download} %{remote_ip}" https://appconceito.com.br/health
+200 32079 2.57.91.91
+```
+
+`/health` não existe naquele servidor; a página estacionada devolve 200 para
+qualquer caminho. Um teste de status aprovaria o deploy sem nunca ter tocado no
+release.
+
+**Correção, em duas partes.** A conferência que **decide** (e que desfaz a
+publicação se falhar) passou a bater no próprio nginx da máquina, resolvendo o
+nome para `127.0.0.1` e mantendo SNI e certificado de verdade — e compara o
+**sha256** do que é entregue com o do arquivo do release. Separada dela, uma
+segunda conferência pergunta se o nome público entrega **este mesmo release**,
+e apenas **avisa**: DNS que ainda não propagou não é motivo para desfazer uma
+publicação boa.
+
+Com o DNS ainda não apontado, é o que o script diz hoje:
+
+```
+    conferido: o servidor entrega exatamente o arquivo do release
+    AVISO: https://appconceito.com.br NÃO entrega este release.
+           Nesta máquina o site está de pé — o que falha é o caminho até ela.
+```
+
 ## A armadilha do SSH, provada
 
 O endurecimento do SSH mora em `/etc/ssh/sshd_config.d/01-diagnostico.conf`. O
@@ -145,10 +179,12 @@ põe mais a URL do respondedor nos certificados. Com a diretiva ligada, o nginx
 avisa a cada recarga e não grampeia nada — e aviso permanente em log é o que
 faz ninguém mais ler o log.
 
-Saída final contra o contêiner (a única falha é o certificado de teste, que
-vale dois dias):
+Saída final contra a **imagem provisionada pelo próprio `provision.sh`** —
+Ubuntu 22.04, nginx 1.18, a configuração de produção. A única falha é o
+certificado de teste, que vale três dias:
 
 ```
+ok     o site responde em HTTPS               HTTP 200
 ok     Strict-Transport-Security              max-age=63072000; includeSubDomains
 ok     X-Content-Type-Options                 nosniff
 ok     X-Frame-Options                        DENY
@@ -159,11 +195,13 @@ ok     CSP bloqueante NÃO está ligada         ausente, como combinado
 ok     index sem cache                        no-cache, must-revalidate
 ok     servidor não anuncia versão            nginx
 ok     HTTP redireciona para HTTPS            301 -> https://localhost/
-ok     o servidor comprime                    580191 bytes no fio, 2147992 depois de abrir
+ok     o servidor comprime                    580001 bytes no fio, 2147992 depois de abrir
 ok     protocolo negociado                    TLSv1.3
 ok     TLSv1 recusado                         a conexão foi recusada, como se quer
 ok     TLSv1.1 recusado                       a conexão foi recusada, como se quer
-FALHA  validade do certificado                1 dias        <- certificado de teste
+FALHA  validade do certificado                2 dias        <- certificado de teste
+
+15 ok · 0 aviso(s) · 1 falha(s)
 ```
 
 ---
@@ -188,7 +226,7 @@ o navegador mostrou.
 ## Detalhes que teriam quebrado em produção
 
 **`pg_dump` da Ubuntu não fala com a Supabase.** O banco é PostgreSQL 17.6; a
-Ubuntu 24.04 entrega o cliente 16, e o `pg_dump` se recusa a ler servidor mais
+Ubuntu 22.04 entrega o cliente 14, e o `pg_dump` se recusa a ler servidor mais
 novo que ele. O backup semanal falharia **toda semana**, de madrugada, em
 silêncio. O `provision.sh` acrescenta o repositório PGDG e instala o cliente 17
 (confirmado no contêiner: `pg_dump (PostgreSQL) 17.11`), e o `backup-cron.sh`
@@ -211,6 +249,53 @@ gravado não tem botão de "prosseguir mesmo assim".
 
 ---
 
+## O que a Ubuntu 22.04 mudou
+
+A VPS veio com 22.04, não 24.04. Os scripts foram refeitos e rodados de novo
+num contêiner dessa versão. Uma coisa quebrava de verdade:
+
+**`http2 on;` não existe no nginx 1.18.** A 22.04 entrega o nginx 1.18; a
+diretiva separada só apareceu no 1.25. Não é aviso — é erro de configuração, e
+o nginx **não inicia**:
+
+```
+nginx: [emerg] unknown directive "http2" in /etc/nginx/sites-enabled/diagnostico.conf:43
+nginx: configuration file /etc/nginx/nginx.conf test failed
+```
+
+Como o `certificado.sh` instala essa configuração e recarrega, o site ficaria
+fora do ar no meio da etapa do certificado. Voltou para `listen 443 ssl http2;`,
+que é a sintaxe do 1.18 — e que numa LTS mais nova apenas sai como
+"deprecated" no `nginx -t`, sem quebrar nada.
+
+Rodado na 22.04, com a configuração de produção e o `dist` real:
+
+```
+HTTP/2 200
+server: nginx                                  <- server_tokens off
+strict-transport-security: max-age=63072000; includeSubDomains
+x-content-type-options / x-frame-options / referrer-policy / permissions-policy
+content-security-policy-report-only: default-src 'self'; ...
+cache-control: no-cache, must-revalidate
+content-encoding: gzip   580.001 bytes         <- gzip_static, de 2.147.992
+301 -> https://appconceito.com.br/
+TLS 1.3 negociado; TLS 1.0 e 1.1 recusados
+```
+
+O resto passou sem ajuste, incluindo o que dava para dar errado:
+
+- **`gzip_static` existe** no nginx da distribuição (confirmado servindo o `.gz`);
+- **`libnginx-mod-brotli` não existe na 22.04.** O `provision.sh` detectou e
+  deixou o snippet vazio: `brotli: módulo indisponível nesta versão — segue só
+  com gzip`. É exatamente o caminho que a configuração previa — a diretiva sem
+  o módulo impediria o nginx de iniciar. Fica gzip, 580 KB em vez dos 465 KB
+  que o brotli daria;
+- **o cliente PostgreSQL 17 entra pelo PGDG na 22.04** igual (`pg_dump
+  (PostgreSQL) 17.11 (Ubuntu 17.11-1.pgdg22.04+2)`). E aqui a armadilha é
+  maior: a 22.04 entrega o cliente **14**, três versões atrás do servidor;
+- **a armadilha do `01-` no SSH vale igual.** Simulando o `50-cloud-init.conf`
+  da imagem, o próprio sshd confirma: `passwordauthentication no`.
+
 ## Desvios do plano
 
 | Plano | O que foi feito | Por quê |
@@ -219,6 +304,7 @@ gravado não tem botão de "prosseguir mesmo assim".
 | Compressão gzip/brotli no nginx | comprimido **no deploy**, servido com `gzip_static`/`brotli_static` | Comprimir 2 MB a cada requisição em 1 vCPU é pagar todo mês pelo que se paga uma vez por release. Brotli entra só se o módulo existir — a diretiva sem o módulo impede o nginx de iniciar. |
 | Sentry no frontend | **não instalado** | O payload de um erro carrega a tela — que aqui tem faturamento e CPF de sócio. Virou o débito 3.7, com duas alternativas orçadas. |
 | `certbot --nginx` | `certbot certonly --webroot` | O plugin do nginx reescreve a configuração sozinho, e a nossa é versionada. Renovação que edita arquivo versionado é divergência silenciosa entre o repo e a máquina. |
+| HTTP/2 pela diretiva `http2 on;` | `listen ... http2` | A VPS é Ubuntu 22.04, com nginx 1.18. A diretiva nova não existe lá e impede o nginx de iniciar. |
 | — | acrescentado: `monitorar.sh`, `restaurar-teste.sh`, `check-deploy.mjs` | Os critérios 5, 11 e 12 pedem verificação. Lista marcada à mão não é verificação. |
 
 ---

@@ -126,7 +126,7 @@ Medido em 04/09/2026:
 
 - `http://localhost:4173/` (servidor de dev) é **aceito** — a allowlist padrão
   cobre localhost, então o fluxo de desenvolvimento funciona;
-- `https://conceitodiagnostic.com.br` é **RECUSADO**;
+- `https://appconceito.com.br` é **RECUSADO**;
 - o **Site URL continua `http://localhost:3000`**, que não é lugar nenhum.
 
 O domínio já foi comprado. Precisa entrar nos dois campos na fase 08 — sem
@@ -134,7 +134,7 @@ isso, quem clicar no link de recuperação em produção cai numa página que n�
 existe. Confira com:
 
 ```
-npm run check:auth https://conceitodiagnostic.com.br
+npm run check:auth https://appconceito.com.br
 ```
 
 ---
@@ -145,8 +145,8 @@ npm run check:auth https://conceitodiagnostic.com.br
 
 | Secret | Para quê | Sem ele |
 |---|---|---|
-| `APP_URL` | destino do link do convite — será `https://conceitodiagnostic.com.br` | cai no Site URL, hoje `localhost:3000` |
-| `ORIGEM_PERMITIDA` | origem única no CORS — será `https://conceitodiagnostic.com.br` | responde `*` — funciona, mas aceita chamada de qualquer site |
+| `APP_URL` | destino do link do convite — será `https://appconceito.com.br` | cai no Site URL, hoje `localhost:3000` |
+| `ORIGEM_PERMITIDA` | origem única no CORS — será `https://appconceito.com.br` | responde `*` — funciona, mas aceita chamada de qualquer site |
 
 `SUPABASE_URL`, `SUPABASE_ANON_KEY` e `SUPABASE_SERVICE_ROLE_KEY` são
 injetados pela plataforma. **A service_role nunca sai daqui** — é justamente

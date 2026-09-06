@@ -14,7 +14,7 @@ set -euo pipefail
 
 USUARIO="${1:-}"
 CHAVE_PUB="${2:-}"
-DOMINIO="${DOMINIO:-conceitodiagnostic.com.br}"
+DOMINIO="${DOMINIO:-appconceito.com.br}"
 RAIZ_APP="/var/www/diagnostico"
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

@@ -10,8 +10,8 @@ uma conversa.
 
 | | |
 |---|---|
-| **VPS** | Hostinger **KVM 1** — 1 vCPU · 4 GB RAM · 50 GB NVMe · 4 TB de tráfego |
-| **Domínio** | `conceitodiagnostic.com.br` |
+| **VPS** | Hostinger **KVM 1** — 1 vCPU · 4 GB RAM · 50 GB NVMe · 4 TB de tráfego · **Ubuntu 22.04 LTS** |
+| **Domínio** | `appconceito.com.br` (trocado em 05/09/2026; o primeiro comprado foi `conceitodiagnostic.com.br`) |
 | **Banco / Auth** | Supabase **Banco de Dados CDA** — `pjuqpjdjngzhxiayakfp`, us-east-2, plano pro |
 
 ### Por que KVM 1 e não KVM 2
@@ -37,6 +37,25 @@ API própria na VPS. Nada disso está nos 11 documentos — e a Hostinger sobe d
 plano sem reinstalar, então a decisão é reversível.
 
 ---
+
+## O que a versão do sistema define
+
+A VPS roda **Ubuntu 22.04**, e duas coisas dependem disso:
+
+- **nginx 1.18.** A configuração usa `listen 443 ssl http2;`, que é a sintaxe
+  desta versão. A diretiva `http2 on;` só existe a partir do nginx 1.25 e aqui
+  é `unknown directive` — o nginx **não inicia**. Ao subir a VPS para uma LTS
+  mais nova, o `nginx -t` vai chamar o `listen ... http2` de *deprecated*: é o
+  momento de trocar, e nada quebra antes disso.
+- **Sem brotli.** O módulo `libnginx-mod-brotli` não existe na 22.04. O
+  `provision.sh` percebe e deixa o snippet vazio — fica o gzip, 580 KB por
+  arquivo entregue em vez dos 465 KB que o brotli daria. A diretiva sem o
+  módulo impediria o nginx de iniciar, por isso ela mora num arquivo à parte.
+
+E uma que a 22.04 agrava: o `pg_dump` da distribuição é da versão **14**,
+três atrás do servidor Supabase (17.6). Ele se recusa a ler banco mais novo
+que ele, então o `provision.sh` acrescenta o repositório PGDG e instala o
+cliente 17.
 
 ## O que já existe aqui (fase 08, 05/09/2026)
 
@@ -80,7 +99,7 @@ no CI é dar a máquina ao CI.
 04/09/2026 e ainda de pé:
 
 ```
-$ npm run check:auth https://conceitodiagnostic.com.br
+$ npm run check:auth https://appconceito.com.br
 FALHA URL do app na allowlist de redirect — RECUSADO — o link do e-mail cai em http://localhost:3000
 ```
 

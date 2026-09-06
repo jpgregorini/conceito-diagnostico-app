@@ -8,7 +8,7 @@
 # reconfere a renovação.
 set -euo pipefail
 
-DOMINIO="${DOMINIO:-conceitodiagnostic.com.br}"
+DOMINIO="${DOMINIO:-appconceito.com.br}"
 EMAIL="${1:-${CERTBOT_EMAIL:-}}"
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

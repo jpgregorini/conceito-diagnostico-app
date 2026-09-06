@@ -42,7 +42,7 @@ npm run dev       # build + servidor em http://localhost:4173
 | `npm run build` | Monta `dist/index.html` a partir de `src/` e `vendor/`. Saída **byte a byte igual** ao original. |
 | `npm run check:parity` | Compara `dist/index.html` com a entrega congelada em `referencia/`. |
 | `npm run check:sql` | Valida `sql/**` contra a gramática real do Postgres, sem servidor. |
-| `npm run check:auth` | Sonda o projeto Supabase e diz quais itens de painel ainda estão abertos. Precisa de rede. Aceita a URL do ambiente: `npm run check:auth https://conceitodiagnostic.com.br`. |
+| `npm run check:auth` | Sonda o projeto Supabase e diz quais itens de painel ainda estão abertos. Precisa de rede. Aceita a URL do ambiente: `npm run check:auth https://appconceito.com.br`. |
 | `npm run check:deploy` | Pergunta ao site no ar se os critérios da fase 08 estão de pé: HTTPS, redirect, os cinco cabeçalhos, CSP em Report-Only, compressão, validade do certificado e recusa de TLS 1.0/1.1. |
 | `npm run verify` | `build` + `check:parity` + `check:sql`. É o portão de cada fase. |
 | `npm run dev` | Build e servidor estático local, sem dependência externa. |
@@ -249,7 +249,7 @@ alcançou** o item, em vez de dar por conferido.
 Situação em 04/09/2026 — tudo que a fase 04 exigia está **feito**. Restam dois
 itens, os dois da fase 08 e os dois já medidos:
 
-1. Site URL / Redirect URLs com `conceitodiagnostic.com.br` — hoje **recusado**;
+1. Site URL / Redirect URLs com `appconceito.com.br` — hoje **recusado**;
 2. secrets da Edge Function `APP_URL` e `ORIGEM_PERMITIDA`.
 
 ### Autenticação

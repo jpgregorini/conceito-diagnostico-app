@@ -2,8 +2,9 @@
 
 **Estimativa:** 6-8h · **Depende de:** 07 · **Destrava:** 09
 
-> **Escrita e exercitada em 05/09/2026 — a VPS ainda não existe.** Todos os
-> scripts rodaram em contêiner: o `provision.sh` montou uma Ubuntu 24.04 duas
+> **Escrita e exercitada em 05/09/2026 — a VPS ainda não foi provisionada.**
+> Todos os scripts rodaram em contêiner na **mesma versão da máquina de
+> verdade, Ubuntu 22.04**: o `provision.sh` montou uma do zero duas
 > vezes, o nginx serviu o `dist` real por HTTPS, o `deploy.sh` publicou e
 > desfez, e um backup foi gerado e **restaurado**. Três defeitos apareceram
 > nesse caminho e foram corrigidos —
@@ -18,7 +19,7 @@
 
 Publicar o app em domínio próprio, com HTTPS, servidor endurecido e deploy repetível.
 
-**Hospedagem:** VPS Hostinger + Supabase.
+**Hospedagem:** VPS Hostinger (Ubuntu 22.04) + Supabase. **Domínio:** `appconceito.com.br`.
 
 ---
 

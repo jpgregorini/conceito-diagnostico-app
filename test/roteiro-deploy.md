@@ -2,11 +2,11 @@
 
 Os arquivos da fase 08 estão prontos e exercitados fora da VPS: o nginx rodou
 em contêiner com o `dist` de verdade, o `deploy.sh` publicou, recusou build
-quebrado e voltou sozinho, o `provision.sh` montou uma Ubuntu 24.04 inteira
-duas vezes seguidas, e uma restauração de backup foi feita de ponta a ponta
+quebrado e voltou sozinho, o `provision.sh` montou uma Ubuntu 22.04 inteira
+duas vezes seguidas — a mesma versão da sua VPS, e uma restauração de backup foi feita de ponta a ponta
 ([`verificacao-fase-08.md`](verificacao-fase-08.md)).
 
-**O que falta não é código.** Falta a máquina de verdade — e nela eu não entro.
+**O que falta não é código.** Falta rodar na máquina — e nela eu não entro.
 Provisionar servidor, apontar DNS, emitir certificado e colar segredo são atos
 com a sua senha e a sua conta.
 
@@ -21,8 +21,8 @@ Este roteiro é o que se faz com elas. Reserve **uma tarde**, não meia hora.
 
 | O quê | Onde |
 |---|---|
-| IP da VPS e senha de root | painel da Hostinger |
-| Acesso ao DNS de `conceitodiagnostic.com.br` | painel da Hostinger |
+| IP da VPS e senha de root | painel da Hostinger (a máquina é **Ubuntu 22.04**) |
+| Acesso ao DNS de `appconceito.com.br` | o painel de onde o domínio foi registrado |
 | Senha do banco Supabase | Supabase > Project Settings > Database |
 | Permissão de admin no repositório | GitHub |
 | Um e-mail que alguém lê | para os avisos de expiração do certificado |
@@ -62,7 +62,12 @@ ssh root@<IP> "cd /root/infra && bash provision.sh conceito /root/diagnostico.pu
 ```
 
 Leva alguns minutos (instala nginx, ufw, fail2ban, certbot e o cliente
-PostgreSQL 17).
+PostgreSQL 17 — a 22.04 traz o 14, que não fala com o servidor 17).
+
+Duas linhas da saída valem leitura: `brotli: módulo indisponível nesta versão`
+é **esperado** na 22.04, e o site segue comprimido com gzip; e
+`pg_dump (PostgreSQL) 17.x` confirma que o backup vai conseguir falar com a
+Supabase.
 
 **NÃO FECHE ESSA JANELA.** Abra outro terminal e confirme:
 
@@ -94,7 +99,7 @@ Resposta esperada: `Permission denied (publickey)`.
 
 ## Etapa 2 — o DNS
 
-No painel da Hostinger, em DNS de `conceitodiagnostic.com.br`:
+No painel onde `appconceito.com.br` está registrado, na zona de DNS:
 
 | Tipo | Nome | Valor |
 |---|---|---|
@@ -104,8 +109,13 @@ No painel da Hostinger, em DNS de `conceitodiagnostic.com.br`:
 Espere propagar. Confira da sua máquina — o IP tem de ser o da VPS:
 
 ```bash
-dig +short conceitodiagnostic.com.br
+dig +short appconceito.com.br
 ```
+
+**Hoje o domínio já responde — e não é a sua VPS.** Em 05/09/2026 ele apontava
+para `2.57.91.91`, uma página estacionada da hospedagem que devolve 200 para
+qualquer endereço, `/health` inclusive. Por isso o `dig` acima importa: "o site
+abre" não prova nada enquanto o A record não for o IP da sua máquina.
 
 Não siga adiante com o IP errado: cada tentativa falha de certificado consome
 o limite da Let's Encrypt (5 por hora), e o limite estourado custa uma hora
@@ -140,15 +150,15 @@ Esta é a pendência que já estava medida em `infra/README.md`. Sem ela, quem
 clicar em "esqueci a senha" cai numa página que não existe.
 
 1. **Supabase > Authentication > URL Configuration**
-   - Site URL: `https://conceitodiagnostic.com.br`
-   - Redirect URLs: acrescente `https://conceitodiagnostic.com.br/**`
+   - Site URL: `https://appconceito.com.br`
+   - Redirect URLs: acrescente `https://appconceito.com.br/**`
 2. **Edge Functions > secrets**: `APP_URL` e `ORIGEM_PERMITIDA` com o mesmo
    domínio (item 6 de [`infra/supabase-config-manual.md`](../infra/supabase-config-manual.md)).
 
 Confira da sua máquina:
 
 ```bash
-npm run check:auth https://conceitodiagnostic.com.br
+npm run check:auth https://appconceito.com.br
 ```
 
 Tem de passar. Enquanto reprovar, o link do e-mail continua indo para
@@ -267,7 +277,7 @@ sudo bash /opt/diagnostico/monitorar.sh
 ```
 
 **De fora** (critério 12) é conta em serviço, e a conta é sua: UptimeRobot,
-Better Stack ou similar, monitorando `https://conceitodiagnostic.com.br/health`
+Better Stack ou similar, monitorando `https://appconceito.com.br/health`
 a cada 5 minutos, com alerta para um e-mail que alguém lê. Uma VPS caída não
 roda o cron que avisaria que ela caiu — por isso o de fora não é redundância.
 

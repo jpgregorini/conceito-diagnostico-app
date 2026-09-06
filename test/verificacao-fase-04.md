@@ -273,6 +273,10 @@ sem o domínio nos campos de URL Configuration, quem clicar no link do e-mail
 cai numa página que não existe. É item da fase 08, registrado em
 `infra/README.md` e no item 5 do documento de configuração manual.
 
+> **Nota de 05/09/2026:** o domínio mudou para `appconceito.com.br`. A medição
+> acima fica como está — é o que foi rodado no dia. A pendência continua a
+> mesma, agora com o outro nome.
+
 ---
 
 ## Pipeline
