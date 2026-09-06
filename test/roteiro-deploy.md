@@ -185,6 +185,31 @@ Resposta esperada: `Permission denied (publickey)`.
 
 ---
 
+### 1e. Se o SSH parar de responder: pode ser o fail2ban
+
+Sintoma: `ssh: connect to host <IP> port 22: Connection refused`, enquanto o
+site em 80/443 continua no ar.
+
+Isso **não** é chave errada nem serviço parado — o `ssh` nem chega a se
+apresentar. E a diferença importa: firewall bloqueando dá **timeout**;
+`Connection refused` é uma resposta ativa. O fail2ban recusa assim, e só na 22.
+
+Aconteceu em 06/09/2026: tentativas de conectar sem a chave configurada no
+cliente caíram para senha, a senha é recusada desde o provisionamento, e o
+fail2ban bloqueou o IP de origem depois de algumas repetições.
+
+**`[VPS]`** (pelo console do painel da hospedagem, que não passa por SSH):
+```bash
+fail2ban-client status sshd
+fail2ban-client set sshd unbanip <SEU_IP>
+```
+
+Seu IP de saída é o que `curl -s https://api.ipify.org` devolve **no seu Mac**.
+Configure a chave no cliente antes de tentar de novo: três tentativas falhas
+bastam para um novo bloqueio.
+
+---
+
 ## Etapa 2 — o DNS
 
 **`[NAVEGADOR]`** No painel onde `appconceito.com.br` está registrado, na zona
@@ -284,7 +309,19 @@ git remote add origin git@github.com:<voce>/<repo>.git && git push -u origin mai
 | `DEPLOY_HOST` | IP da VPS |
 | `DEPLOY_USER` | `conceito` |
 | `DEPLOY_SSH_KEY` | a chave **privada** de uma chave só do CI |
-| `DEPLOY_KNOWN_HOSTS` | saída de `ssh-keyscan <IP>` |
+| `DEPLOY_KNOWN_HOSTS` | a identidade da VPS, tirada de dentro dela (abaixo) |
+
+O `DEPLOY_KNOWN_HOSTS` sai da própria máquina, não de um `ssh-keyscan` feito
+de fora — escaneando de fora você confiaria em quem respondesse naquele
+momento, que é exatamente o que o known_hosts existe para impedir:
+
+**`[VPS]`**
+```bash
+IP=$(curl -s https://api.ipify.org); echo "appconceito.com.br,$IP $(cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)"
+```
+
+Cole a linha inteira como valor do secret. Ela cobre o domínio e o IP, então
+serve seja qual for o valor de `DEPLOY_HOST`.
 
 Gere a chave do CI **separada** da sua — elas têm vidas diferentes: a sua você
 revoga se trocar de notebook, a do CI se o repositório for comprometido.
