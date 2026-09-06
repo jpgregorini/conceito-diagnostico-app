@@ -30,7 +30,7 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 | 6 | `certbot renew --dry-run` passa | **no script** — só roda contra domínio real |
 | 7 | `ufw` mostra só 22, 80 e 443 | **passou** (regras aplicadas e listadas no contêiner) |
 | 8 | SSH por senha recusado | **passou** — e a armadilha da ordem dos arquivos foi provada |
-| 9 | Deploy por push em `main` publica | **workflow escrito**; a aprovação manual é configuração do GitHub |
+| 9 | Deploy por push em `main` publica | **workflow escrito**; a aprovação virou `workflow_dispatch` — Required reviewers é plano pago em repo privado (ver nota abaixo) |
 | 10 | Rollback executado e cronometrado | **passou** no contêiner; o número real sai na VPS |
 | 11 | `pg_dump` semanal e **uma restauração testada** | **passou** — restauração completa, ver abaixo |
 | 12 | Alerta de uptime dispara em teste | **monitor de dentro pronto**; o de fora é conta de serviço |
@@ -359,3 +359,36 @@ infra/nginx/snippets/           cabeçalhos + CSP, brotli opcional
 scripts/check-deploy.mjs        pergunta ao site se os critérios estão de pé
 .github/workflows/deploy.yml    build, aprovação manual, rsync, publicar
 ```
+
+
+## A aprovação do critério 9 mudou de forma (06/09/2026)
+
+O plano previa **Required reviewers** no Environment `producao`: push em
+`main` para e espera um humano aprovar. O repositório é privado e a conta é
+GitHub Free, e nesse arranjo a regra não existe. Não é opção escondida na
+interface — a API recusa criar:
+
+```
+Failed to create the environment protection rule. Please ensure the
+billing plan supports the required reviewers protection rule.
+```
+
+Três saídas foram postas ao cliente: assinar o Pro (US$ 4/mês), tornar o
+repositório público (recusada — o código carrega as regras contábeis do
+escritório e a estrutura do banco), ou mudar a forma da aprovação. Ele
+escolheu a terceira.
+
+Como ficou: `verificar` roda em todo push em `main` — testes, build de
+produção, e as conferências de que o arquivo saiu com `"ambiente":"producao"`
+e com a URL do Supabase preenchida. `publicar` tem `if: github.event_name ==
+'workflow_dispatch'`: em push ele nem é criado. Publicar exige que alguém
+clique **Run workflow**. Um segundo passo recusa disparo de qualquer ref que
+não seja `refs/heads/main`, porque `workflow_dispatch` aceita ser chamado de
+qualquer branch.
+
+O que se ganha e o que se perde, dito sem enfeite: **nenhum push chega em
+produção sozinho**, nem por engano — o que é mais restritivo que o desenho
+original, onde um reviewer distraído aprova no automático. O que se perde é o
+registro de *quem aprovou aquele release*; fica o de quem disparou. Se o
+plano virar Pro, marcar Required reviewers e remover o `if:` restaura o
+desenho original sem tocar em mais nada.

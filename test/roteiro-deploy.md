@@ -341,9 +341,21 @@ EOF
 ```
 
 **`[NAVEGADOR]`** Em **Settings > Environments**, crie o environment
-`producao` e marque **Required reviewers** com o seu usuário. É isso — e só
-isso — que faz o push em `main` parar e esperar aprovação (critério 9). O
-arquivo do workflow pede o environment, mas quem exige o revisor é o GitHub.
+`producao` (sem acento — é o nome que o workflow procura). Ele guarda os
+secrets e o histórico de deploy.
+
+> **Required reviewers não aparece, e não é você que não achou.** Em
+> repositório privado essa regra é de plano pago. No Free a API recusa:
+> `Please ensure the billing plan supports the required reviewers protection
+> rule.` Por isso a aprovação do critério 9 é feita de outro jeito: push em
+> `main` roda `verificar` (testes, build, conferências) e **para aí**;
+> `publicar` só roda por **Run workflow** na aba Actions, disparado por uma
+> pessoa. Nenhum push chega em produção sozinho. O que se perde é o registro
+> de quem *aprovou* — fica o de quem *disparou*. Se um dia o plano virar Pro,
+> basta marcar Required reviewers e tirar o `if:` do job.
+
+Depois de configurado, publicar é: `git push` (roda `verificar`), depois
+**Actions > deploy > Run workflow** com a branch `main`.
 
 ### 5b. Deploy na mão (sem GitHub)
 

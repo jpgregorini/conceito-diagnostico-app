@@ -1,9 +1,18 @@
 # Fase 08 — build no CI, publicação na VPS por rsync + troca de link.
 #
-# Aprovação manual: o job `publicar` usa o Environment "producao", e é lá, no
-# GitHub (Settings > Environments), que se marca "Required reviewers". Sem
-# isso configurado, push em main publica sozinho — o arquivo não tem como
-# garantir a aprovação, só como pedi-la.
+# Aprovação manual, e por que ela é feita assim: "Required reviewers" no
+# Environment é recurso de plano pago para repositório privado. Neste
+# repositório (GitHub Free) a API recusa criar a regra:
+#
+#   Failed to create the environment protection rule. Please ensure the
+#   billing plan supports the required reviewers protection rule.
+#
+# Então a aprovação mudou de forma, não de efeito. `verificar` roda em todo
+# push em main; `publicar` só roda por `workflow_dispatch` — alguém tem de
+# clicar "Run workflow" na aba Actions. A propriedade que interessa continua
+# de pé, e um pouco mais forte: nenhum push chega em produção sozinho, nem
+# por engano. O que se perde é o registro de "fulano aprovou o release X"
+# — fica o registro de quem disparou.
 #
 # Nenhuma action de terceiro além das duas oficiais da GitHub. rsync e ssh já
 # existem no runner; trocá-los por uma action seria acrescentar um autor a mais
@@ -59,9 +68,21 @@ jobs:
 
   publicar:
     needs: verificar
+    # A trava: em `push` este job nem é criado. Só existe quando um humano
+    # dispara o workflow à mão.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    environment: producao          # é aqui que a aprovação manual se prende
+    environment: producao          # guarda os secrets e o histórico de deploy
     steps:
+      - name: só publica o que está em main
+        run: |
+          # workflow_dispatch aceita ser disparado de qualquer branch. Publicar
+          # a partir de uma branch de trabalho poria em produção código que
+          # não passou pela revisão do merge.
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "disparado de $GITHUB_REF; produção publica só de refs/heads/main"
+            exit 1
+          fi
       - uses: actions/download-artifact@v4
         with:
           name: dist
