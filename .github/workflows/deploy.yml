@@ -98,6 +98,19 @@ jobs:
           # known_hosts vem de secret, não de ssh-keyscan: buscar a chave do
           # servidor na hora é confiar em quem responder naquele momento.
           printf '%s\n' "$CONHECIDOS" > ~/.ssh/known_hosts
+          # Qual chave o CI tem em mãos. A impressão digital é da parte
+          # pública — pública por definição, não vaza nada. Sem isto, uma
+          # chave errada e uma chave corrompida dão o mesmo "Permission
+          # denied (publickey)", e são consertos diferentes.
+          if ! ssh-keygen -y -f ~/.ssh/id_deploy > ~/.ssh/id_deploy.pub 2>/dev/null; then
+            echo "DEPLOY_SSH_KEY não é uma chave privada válida."
+            echo "O secret tem de ser o arquivo privado INTEIRO, com as linhas"
+            echo "-----BEGIN OPENSSH PRIVATE KEY----- e -----END ...----- ."
+            echo "Se o que está lá termina em .pub, é a chave errada: essa é a pública."
+            exit 1
+          fi
+          echo "chave do CI: $(ssh-keygen -lf ~/.ssh/id_deploy.pub)"
+          echo "Ela precisa estar em /home/<usuario>/.ssh/authorized_keys na VPS."
       - name: os segredos de conexão têm a forma certa
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
