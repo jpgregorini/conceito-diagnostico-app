@@ -22,15 +22,15 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 
 | # | Critério | Situação |
 |---|---|---|
-| 1 | `https://<dominio>` abre com cadeado válido | **mecanismo pronto** — falta a VPS |
-| 2 | HTTP redireciona para HTTPS | **passou** (301 verificado no contêiner) |
+| 1 | `https://<dominio>` abre com cadeado válido | **PASSOU na VPS** — 06/09/2026, certificado Let's Encrypt com 89 dias |
+| 2 | HTTP redireciona para HTTPS | **PASSOU na VPS** — 301 para `https://appconceito.com.br/` |
 | 3 | SSL Labs nota A ou superior | **preparado** — TLS 1.2/1.3, 1.0 e 1.1 recusados; a nota é do serviço externo |
 | 4 | "Copiar DRE como imagem" copia, não baixa | **depende do site no ar** (etapa 6 do roteiro) |
-| 5 | Headers de segurança na resposta | **passou** (os cinco + CSP Report-Only, conferidos por script) |
+| 5 | Headers de segurança na resposta | **PASSOU na VPS** — os cinco + CSP Report-Only, e a bloqueante ausente |
 | 6 | `certbot renew --dry-run` passa | **no script** — só roda contra domínio real |
 | 7 | `ufw` mostra só 22, 80 e 443 | **passou** (regras aplicadas e listadas no contêiner) |
 | 8 | SSH por senha recusado | **passou** — e a armadilha da ordem dos arquivos foi provada |
-| 9 | Deploy por push em `main` publica | **workflow escrito**; a aprovação virou `workflow_dispatch` — Required reviewers é plano pago em repo privado (ver nota abaixo) |
+| 9 | Deploy por push em `main` publica | **PASSOU** — release real publicado em 06/09/2026; a aprovação virou `workflow_dispatch` (ver nota abaixo) |
 | 10 | Rollback executado e cronometrado | **passou** no contêiner; o número real sai na VPS |
 | 11 | `pg_dump` semanal e **uma restauração testada** | **passou** — restauração completa, ver abaixo |
 | 12 | Alerta de uptime dispara em teste | **monitor de dentro pronto**; o de fora é conta de serviço |
@@ -392,3 +392,51 @@ original, onde um reviewer distraído aprova no automático. O que se perde é o
 registro de *quem aprovou aquele release*; fica o de quem disparou. Se o
 plano virar Pro, marcar Required reviewers e remover o `if:` restaura o
 desenho original sem tocar em mais nada.
+
+
+## A primeira publicação real (06/09/2026)
+
+`npm run check:deploy` contra `https://appconceito.com.br`, com o release
+publicado pelo GitHub Actions:
+
+```
+16 ok · 0 aviso(s) · 0 falha(s)
+  o site responde em HTTPS               HTTP 200
+  validade do certificado                89 dias (emissor: Let's Encrypt)
+  protocolo negociado                    TLSv1.3
+  HTTP redireciona para HTTPS            301 -> https://appconceito.com.br/
+  o servidor comprime                    580171 bytes no fio, 2148159 depois de abrir
+  TLSv1 e TLSv1.1                        recusados
+```
+
+Os 2.148.159 bytes são a prova de que o que está no ar é o app, e não o
+`index.html` de espera de 95 bytes que o `provision.sh` deixa como marcador.
+
+### O caminho até aqui, que o roteiro não previa
+
+Cinco paradas, nenhuma no código do app, todas na fronteira entre máquinas:
+
+1. **`npm test` só achava os testes no Mac.** O padrão vinha entre aspas, então
+   quem expandia era o `node --test` — e glob em `--test` só existe do Node 22
+   em diante. Local: v26, achava sete arquivos. Runner: v20, recebia o texto
+   literal e saía com erro. Foi a primeira vez que o projeto rodou numa máquina
+   que não é a do autor.
+2. **`hostname contains invalid characters`.** O `DEPLOY_HOST` tinha algo além
+   do nome. O `ssh` diz que é inválido, mas não diz qual secret nem o quê — daí
+   o passo de conferência de forma, que nomeia o defeito sem imprimir o valor.
+3. **`Permission denied (publickey)`.** A chave do CI existia mas nunca fora
+   instalada na VPS. Passou a imprimir a impressão digital da parte pública
+   (que é pública) para separar "chave errada" de "chave corrompida".
+4. **`DEPLOY_SSH_KEY` não era uma chave privada.** O secret tinha o `.pub`.
+   Erro fácil e silencioso: as duas metades têm nomes quase iguais e vão para
+   lados opostos.
+5. **`Connection timed out`, depois de tudo certo.** O fail2ban havia banido o
+   runner do GitHub, contando as tentativas anteriores de publickey como
+   ataque — que é o trabalho dele. `fail2ban-client unban --all` resolveu. O
+   mesmo mecanismo já tinha banido o IP do operador antes, na etapa 1, quando
+   o cliente SSH sem chave caía para senha.
+
+A distinção que resolveu duas dessas: **`Connection refused` é resposta ativa;
+`Connection timed out` é pacote descartado.** Firewall que descarta dá timeout;
+fail2ban com REJECT dá refused. Ler a palavra certa poupou horas de procurar
+chave errada onde não havia.
