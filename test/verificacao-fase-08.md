@@ -24,12 +24,12 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 |---|---|---|
 | 1 | `https://<dominio>` abre com cadeado válido | **PASSOU na VPS** — 06/09/2026, certificado Let's Encrypt com 89 dias |
 | 2 | HTTP redireciona para HTTPS | **PASSOU na VPS** — 301 para `https://appconceito.com.br/` |
-| 3 | SSL Labs nota A ou superior | **preparado** — TLS 1.2/1.3, 1.0 e 1.1 recusados; a nota é do serviço externo |
-| 4 | "Copiar DRE como imagem" copia, não baixa | **depende do site no ar** (etapa 6 do roteiro) |
+| 3 | SSL Labs nota A ou superior | **PASSOU — A+** em 06/09/2026, acima do exigido |
+| 4 | "Copiar DRE como imagem" copia, não baixa | **PASSOU na VPS** — copiou, e colou no WhatsApp |
 | 5 | Headers de segurança na resposta | **PASSOU na VPS** — os cinco + CSP Report-Only, e a bloqueante ausente |
 | 6 | `certbot renew --dry-run` passa | **no script** — só roda contra domínio real |
-| 7 | `ufw` mostra só 22, 80 e 443 | **passou** (regras aplicadas e listadas no contêiner) |
-| 8 | SSH por senha recusado | **passou** — e a armadilha da ordem dos arquivos foi provada |
+| 7 | `ufw` mostra só 22, 80 e 443 | **PASSOU na VPS** — `ufw status` em 06/09/2026 lista essas três, v4 e v6, e nada mais |
+| 8 | SSH por senha recusado | **PASSOU na VPS** — `sshd -T` responde `passwordauthentication no` e `permitrootlogin no`; a armadilha da ordem dos arquivos foi provada |
 | 9 | Deploy por push em `main` publica | **PASSOU** — release real publicado em 06/09/2026; a aprovação virou `workflow_dispatch` (ver nota abaixo) |
 | 10 | Rollback executado e cronometrado | **passou** no contêiner; o número real sai na VPS |
 | 11 | `pg_dump` semanal e **uma restauração testada** | **passou** — restauração completa, ver abaixo |
@@ -412,6 +412,12 @@ publicado pelo GitHub Actions:
 Os 2.148.159 bytes são a prova de que o que está no ar é o app, e não o
 `index.html` de espera de 95 bytes que o `provision.sh` deixa como marcador.
 
+No mesmo dia, os dois itens que script nenhum alcança: **SSL Labs A+** (o
+critério pedia A), e o botão **"Copiar DRE como imagem" copiou** — a imagem
+colou no WhatsApp. Este segundo é a razão de o HTTPS ser requisito funcional
+nesta fase, e não só de segurança: `navigator.clipboard.write` não existe
+fora de contexto seguro, e sem ele o botão cairia no download de arquivo.
+
 ### O caminho até aqui, que o roteiro não previa
 
 Cinco paradas, nenhuma no código do app, todas na fronteira entre máquinas:
@@ -440,3 +446,27 @@ A distinção que resolveu duas dessas: **`Connection refused` é resposta ativa
 `Connection timed out` é pacote descartado.** Firewall que descarta dá timeout;
 fail2ban com REJECT dá refused. Ler a palavra certa poupou horas de procurar
 chave errada onde não havia.
+
+
+## Os critérios 7 e 8 na máquina real (06/09/2026)
+
+O `01-diagnostico.conf` ganhou de duas concorrentes que a imagem da Hostinger
+traz — `50-cloud-init.conf` e `60-cloudimg-settings.conf` — e também do
+`PermitRootLogin yes` que está na linha 121 do `sshd_config` principal. O
+`Include` está na linha 12, antes dele, e no sshd vale a **primeira**
+ocorrência. Um arquivo `99-` teria perdido para as três. Efetivo na máquina:
+
+```
+permitrootlogin no
+passwordauthentication no
+```
+
+E o firewall, na VPS:
+
+```
+22/tcp   ALLOW  Anywhere   # ssh
+80/tcp   ALLOW  Anywhere   # http (redirect + acme)
+443/tcp  ALLOW  Anywhere   # https
+```
+
+Mais as três equivalentes em v6. Nada além disso.
