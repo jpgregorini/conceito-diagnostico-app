@@ -27,11 +27,11 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 | 3 | SSL Labs nota A ou superior | **PASSOU — A+** em 06/09/2026, acima do exigido |
 | 4 | "Copiar DRE como imagem" copia, não baixa | **PASSOU na VPS** — copiou, e colou no WhatsApp |
 | 5 | Headers de segurança na resposta | **PASSOU na VPS** — os cinco + CSP Report-Only, e a bloqueante ausente |
-| 6 | `certbot renew --dry-run` passa | **no script** — só roda contra domínio real |
+| 6 | `certbot renew --dry-run` passa | **PASSOU na VPS** — 06/09/2026, `all simulated renewals succeeded` |
 | 7 | `ufw` mostra só 22, 80 e 443 | **PASSOU na VPS** — `ufw status` em 06/09/2026 lista essas três, v4 e v6, e nada mais |
 | 8 | SSH por senha recusado | **PASSOU na VPS** — `sshd -T` responde `passwordauthentication no` e `permitrootlogin no`; a armadilha da ordem dos arquivos foi provada |
 | 9 | Deploy por push em `main` publica | **PASSOU** — release real publicado em 06/09/2026; a aprovação virou `workflow_dispatch` (ver nota abaixo) |
-| 10 | Rollback executado e cronometrado | **passou** no contêiner; o número real sai na VPS |
+| 10 | Rollback executado e cronometrado | **PASSOU na VPS** — 06/09/2026, `ROLLBACK CONCLUÍDO em 0s`, conferido no fio |
 | 11 | `pg_dump` semanal e **uma restauração testada** | **passou** — restauração completa, ver abaixo |
 | 12 | Alerta de uptime dispara em teste | **monitor de dentro pronto**; o de fora é conta de serviço |
 
@@ -470,3 +470,51 @@ E o firewall, na VPS:
 ```
 
 Mais as três equivalentes em v6. Nada além disso.
+
+## Os critérios 6 e 10 na máquina real (06/09/2026)
+
+**Critério 6 — a renovação do certificado.** `sudo certbot renew --dry-run`:
+
+```
+Congratulations, all simulated renewals succeeded:
+  /etc/letsencrypt/live/appconceito.com.br/fullchain.pem (success)
+```
+
+Isso importa mais do que parece: o HSTS está com `max-age=63072000` (dois
+anos). Um certificado vencido num domínio com HSTS não mostra tela de aviso
+com botão "continuar assim mesmo" — o navegador simplesmente recusa. A
+renovação automática é o que impede o cadeado de virar uma porta trancada.
+
+**Critério 10 — o rollback, cronometrado.** `deploy.sh listar` mostrou os dois
+releases, e o `<-` apontando para o destino do rollback:
+
+```
+-> 20260906-193354-d7c0c12      06/09/2026 16:34
+<- 000000-placeholder           06/09/2026 01:17
+```
+
+`deploy.sh rollback`:
+
+```
+=== rollback: 20260906-193354-d7c0c12 -> 000000-placeholder
+conferido: o servidor entrega exatamente o arquivo do release
+ROLLBACK CONCLUÍDO em 0s
+```
+
+**O número é 0s, e não é erro de medição.** O rollback troca um symlink: uma
+operação só, atômica, seguida de um `reload` do nginx. É por isso que o
+mecanismo foi desenhado assim — se o deploy copiasse arquivos por cima do que
+está servindo, desfazer custaria o mesmo que publicar, e haveria uma janela em
+que o navegador receberia meio arquivo.
+
+O que o 0s **não** mede: a propagação para quem já tem a página aberta. Um
+navegador que carregou a versão errada continua com ela até recarregar — o
+`Cache-Control: no-cache, must-revalidate` garante que o próximo carregamento
+pega a nova, não que o atual se desfaça sozinho.
+
+O rollback também se conferiu antes de dizer que terminou: comparou o sha256 do
+que o servidor devolve **pela rede** com o do arquivo do release. Não olhou o
+disco nem o código HTTP.
+
+Rodado de novo em seguida, o app voltou — o rollback alterna entre os dois
+releases.
