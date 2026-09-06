@@ -146,6 +146,41 @@ Com o DNS ainda não apontado, é o que o script diz hoje:
            Nesta máquina o site está de pé — o que falha é o caminho até ela.
 ```
 
+## O que a primeira tentativa de verdade mostrou (06/09/2026)
+
+João rodou a etapa 1 na VPS. O `provision.sh` **não chegou a rodar** — e nada
+na saída disse isso. O que ele viu depois: `ssh conceito@` recusado, `ufw
+status` respondendo `inativo`, e root com senha entrando normalmente. Três
+sintomas que parecem "chave errada" e são, na verdade, "o script não rodou".
+
+O buraco era do roteiro e do script, não dele:
+
+- `ssh root@IP "cd /root/infra && bash provision.sh ..."` **engole a falha**.
+  Se a pasta não chegou, o `cd` falha, o `&&` corta, e o comando termina quase
+  em silêncio;
+- o script cospe centenas de linhas de `apt`. Um erro no passo 1 rola para fora
+  da tela e o que fica visível é o fim, que parecia sempre otimista;
+- numa VPS recém-criada o `cloud-init` ainda segura o `apt`. Com `set -e`, isso
+  mata o script no primeiro passo — exatamente onde ele parece ter rodado.
+
+**Três correções:**
+
+1. **O script se confere.** No fim, e também sozinho por
+   `bash provision.sh conferir <usuario>`, ele PERGUNTA ao sistema 19 coisas —
+   usuário, chave instalada, o que o sshd entendeu, cada porta do firewall,
+   fail2ban, fuso, versão do `pg_dump`, nginx, cron. Termina em
+   `PROVISIONAMENTO COMPLETO — 19 de 19` ou `INCOMPLETO — N de 19` com a lista
+   do que falta, e sai com código diferente de zero. Numa máquina crua os 19
+   dão `FALTA`, que é a assinatura de "não rodou" — distinta de "rodou pela
+   metade".
+2. **Espera o `apt`.** `cloud-init status --wait` quando existe, e
+   `-o DPkg::Lock::Timeout=300` em todo `apt-get`.
+3. **O roteiro confere a cópia antes de rodar** e guarda a saída em
+   `/root/provision.log`, com o código de saída impresso.
+
+O texto final do script também mudou: dizia "Provisionamento concluído" mesmo
+quando não estava. Agora aponta para o veredito.
+
 ## A armadilha do SSH, provada
 
 O endurecimento do SSH mora em `/etc/ssh/sshd_config.d/01-diagnostico.conf`. O

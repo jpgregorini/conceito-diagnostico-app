@@ -12,18 +12,24 @@
 # depois que o DNS apontar) e publicar o app (é o deploy.sh).
 set -euo pipefail
 
+# Modo só-conferência: não mexe em nada, só diz o que está de pé.
+#   bash provision.sh conferir conceito
+CONFERIR_APENAS=0
+if [[ "${1:-}" == "conferir" ]]; then CONFERIR_APENAS=1; shift; fi
+
 USUARIO="${1:-}"
 CHAVE_PUB="${2:-}"
 DOMINIO="${DOMINIO:-appconceito.com.br}"
 RAIZ_APP="/var/www/diagnostico"
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ -z "$USUARIO" || -z "$CHAVE_PUB" ]]; then
+if [[ -z "$USUARIO" || ( -z "$CHAVE_PUB" && $CONFERIR_APENAS -eq 0 ) ]]; then
   echo "uso: sudo bash provision.sh <usuario> <arquivo-com-a-chave-publica>" >&2
+  echo "     sudo bash provision.sh conferir <usuario>" >&2
   exit 2
 fi
 if [[ $EUID -ne 0 ]]; then echo "precisa ser root" >&2; exit 2; fi
-if [[ ! -s "$CHAVE_PUB" ]]; then
+if [[ $CONFERIR_APENAS -eq 0 && ! -s "$CHAVE_PUB" ]]; then
   echo "ERRO: '$CHAVE_PUB' não existe ou está vazio." >&2
   echo "Sem chave pública instalada, desligar a senha do SSH tranca a máquina." >&2
   exit 2
@@ -31,10 +37,75 @@ fi
 
 passo() { echo; echo "=== $*"; }
 
+# ---------------------------------------------------------------------------
+# A conferência. Existe porque "o comando rodou" não é o mesmo que "a máquina
+# ficou pronta": com `set -e`, uma falha lá no passo 1 encerra o script, a
+# saída some no rolar da tela, e o que fica é um servidor pela metade com
+# aparência de servidor pronto. Aqui cada linha PERGUNTA ao sistema.
+# ---------------------------------------------------------------------------
+FALTAM=0
+TOTAL=0
+checa() { # checa "<descrição>" <comando...>
+  local desc="$1"; shift
+  TOTAL=$((TOTAL + 1))
+  if "$@" >/dev/null 2>&1; then printf '  ok     %s\n' "$desc"
+  else printf '  FALTA  %s\n' "$desc"; FALTAM=$((FALTAM + 1)); fi
+}
+sshd_diz() { sshd -T 2>/dev/null | grep -qx "$1"; }
+ufw_ativo() { ufw status 2>/dev/null | head -1 | grep -qiE 'active|ativo'; }
+ufw_tem()   { ufw status 2>/dev/null | grep -q "^$1"; }
+pgdump_17() { local v; v="$(pg_dump --version 2>/dev/null | grep -oE '[0-9]+' | head -1)"; [[ -n "$v" && "$v" -ge 17 ]]; }
+
+confere_tudo() {
+  echo
+  echo "=== CONFERÊNCIA — o que a máquina responde agora"
+  checa "usuário $USUARIO existe"                  id -u "$USUARIO"
+  checa "$USUARIO está no grupo sudo"              bash -c "id -nG '$USUARIO' | grep -qw sudo"
+  checa "chave pública instalada"                  test -s "/home/$USUARIO/.ssh/authorized_keys"
+  checa "SSH recusa senha"                         sshd_diz "passwordauthentication no"
+  checa "SSH recusa root"                          sshd_diz "permitrootlogin no"
+  checa "firewall ligado"                          ufw_ativo
+  checa "firewall libera 22"                       ufw_tem "22/tcp"
+  checa "firewall libera 80"                       ufw_tem "80/tcp"
+  checa "firewall libera 443"                      ufw_tem "443/tcp"
+  checa "fail2ban de pé"                           systemctl is-active --quiet fail2ban
+  checa "atualizações automáticas"                 test -f /etc/apt/apt.conf.d/20auto-upgrades
+  checa "fuso America/Sao_Paulo"                   bash -c "timedatectl show -p Timezone --value 2>/dev/null | grep -q Sao_Paulo"
+  checa "pg_dump 17 ou mais novo"                  pgdump_17
+  checa "nginx com configuração válida"            nginx -t
+  checa "nginx de pé"                              systemctl is-active --quiet nginx
+  checa "há o que servir (link current)"           test -e "$RAIZ_APP/current/index.html"
+  checa "scripts em /opt/diagnostico"              test -x /opt/diagnostico/deploy.sh
+  checa "cron do backup"                           test -f /etc/cron.d/diagnostico-backup
+  checa "cron do monitor"                          test -f /etc/cron.d/diagnostico-monitor
+  echo
+  if [[ "$FALTAM" -eq 0 ]]; then
+    echo "PROVISIONAMENTO COMPLETO — $TOTAL de $TOTAL."
+    return 0
+  fi
+  echo "INCOMPLETO — $((TOTAL - FALTAM)) de $TOTAL. Os $FALTAM com FALTA acima não estão de pé."
+  echo "Rode de novo: é idempotente, o que já está pronto não é refeito."
+  return 1
+}
+
+if [[ $CONFERIR_APENAS -eq 1 ]]; then
+  confere_tudo
+  exit $?
+fi
+
+# Numa VPS recém-criada o cloud-init e o unattended-upgrades ainda estão
+# instalando coisas, e o apt trava com "Could not get lock". Sem esta espera o
+# script morre no primeiro passo — e é exatamente aí que ele parece ter rodado.
+if command -v cloud-init >/dev/null 2>&1; then
+  echo "esperando o cloud-init terminar (pode levar um par de minutos na primeira vez)..."
+  cloud-init status --wait >/dev/null 2>&1 || true
+fi
+APT=(apt-get -o DPkg::Lock::Timeout=300)
+
 passo "1/11 pacotes"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq \
+"${APT[@]}" update -qq
+"${APT[@]}" install -y -qq \
   nginx ufw fail2ban unattended-upgrades certbot brotli \
   curl ca-certificates gnupg locales rsync
 
@@ -130,7 +201,7 @@ passo "9/11 nginx"
 install -d /etc/nginx/snippets
 install -m 644 "$AQUI/nginx/snippets/diagnostico-headers.conf" /etc/nginx/snippets/
 # Brotli só se o módulo existir; sem ele o nginx nem inicia com a diretiva.
-if apt-get install -y -qq libnginx-mod-brotli 2>/dev/null; then
+if "${APT[@]}" install -y -qq libnginx-mod-brotli 2>/dev/null; then
   install -m 644 "$AQUI/nginx/snippets/diagnostico-brotli.conf" /etc/nginx/snippets/
   echo "brotli: módulo instalado"
 else
@@ -164,8 +235,8 @@ if ! (command -v pg_dump >/dev/null && [[ "$(pg_dump --version | grep -oE '[0-9]
     | gpg --dearmor -o /etc/apt/keyrings/pgdg.gpg
   echo "deb [signed-by=/etc/apt/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
     > /etc/apt/sources.list.d/pgdg.list
-  apt-get update -qq
-  apt-get install -y -qq postgresql-client-17
+  "${APT[@]}" update -qq
+  "${APT[@]}" install -y -qq postgresql-client-17
 fi
 pg_dump --version
 
@@ -212,10 +283,13 @@ cat > /etc/logrotate.d/diagnostico <<'CONF'
 CONF
 
 
+confere_tudo || true
+
 cat <<FIM
 
 =========================================================================
- Provisionamento concluído para $DOMINIO.
+ Fim do provision.sh para $DOMINIO. O veredito é a linha logo acima:
+ só com "PROVISIONAMENTO COMPLETO" a máquina está pronta.
 
  NÃO FECHE ESTA SESSÃO AINDA. Abra OUTRO terminal e confirme que a chave
  entra:

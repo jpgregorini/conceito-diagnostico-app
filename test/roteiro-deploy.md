@@ -54,30 +54,80 @@ obriga a trocar as duas coisas ao mesmo tempo.
 
 ## Etapa 1 — provisionar a VPS
 
-Copie o `.pub` e a pasta `infra/` para a máquina e rode:
+**Da raiz do repositório** (é de lá que a pasta `infra` existe), com o IP de
+verdade no lugar de `<IP>`:
 
 ```bash
 scp -r infra ~/.ssh/diagnostico.pub root@<IP>:/root/
-ssh root@<IP> "cd /root/infra && bash provision.sh conceito /root/diagnostico.pub"
+```
+
+Confirme que chegou, antes de qualquer outra coisa:
+
+```bash
+ssh root@<IP> "ls -l /root/provision.sh /root/infra/provision.sh 2>&1 | tail -2"
+```
+
+Tem de aparecer `/root/infra/provision.sh`. Se disser "No such file", o `scp`
+não copiou — resolva isso antes de seguir.
+
+Agora rode o provisionamento **guardando a saída num arquivo**. São centenas de
+linhas de `apt`; sem o arquivo, um erro no começo rola para fora da tela e o
+que sobra é a impressão de que funcionou:
+
+```bash
+ssh root@<IP> "cd /root/infra && bash provision.sh conceito /root/diagnostico.pub > /root/provision.log 2>&1; echo SAIDA=\$?; tail -32 /root/provision.log"
 ```
 
 Leva alguns minutos (instala nginx, ufw, fail2ban, certbot e o cliente
-PostgreSQL 17 — a 22.04 traz o 14, que não fala com o servidor 17).
+PostgreSQL 17 — a 22.04 traz o 14, que não fala com o servidor 17). Numa VPS
+recém-criada ele espera o `cloud-init` terminar antes de mexer no `apt`.
 
-Duas linhas da saída valem leitura: `brotli: módulo indisponível nesta versão`
+**A única linha que decide é o veredito no fim:**
+
+```
+PROVISIONAMENTO COMPLETO — 19 de 19.
+```
+
+Se sair `INCOMPLETO — N de 19`, a lista logo acima diz exatamente o que não
+subiu. Rode de novo (é idempotente) ou me mande a lista e o log.
+
+Duas linhas do meio valem leitura: `brotli: módulo indisponível nesta versão`
 é **esperado** na 22.04, e o site segue comprimido com gzip; e
 `pg_dump (PostgreSQL) 17.x` confirma que o backup vai conseguir falar com a
 Supabase.
 
-**NÃO FECHE ESSA JANELA.** Abra outro terminal e confirme:
+### Se algo travar, pergunte à máquina
+
+A qualquer momento, sem mexer em nada:
+
+```bash
+ssh root@<IP> "bash /root/infra/provision.sh conferir conceito"
+```
+
+Ele responde item por item o que está de pé. **Tudo `FALTA` quer dizer que o
+provisionamento não rodou** — não que rodou pela metade. As causas mais comuns,
+nessa ordem: a pasta `infra` não chegou na VPS; o `scp` foi rodado de um
+diretório onde não existe `infra`; ou o `apt` estava travado pelo `cloud-init`
+da primeira inicialização.
+
+### Só então, a troca de chaves
+
+Enquanto o veredito não for COMPLETO, **nada mudou** no acesso: root com senha
+continua entrando, e é assim que você conserta o que faltar. O usuário
+`conceito` e a recusa de senha só existem **depois** que o script termina — se
+`ssh conceito@<IP>` responde `Permission denied`, isso é sintoma de
+provisionamento incompleto, não de chave errada.
+
+**NÃO FECHE A JANELA em que você está como root.** Abra outro terminal e
+confirme:
 
 ```bash
 ssh -i ~/.ssh/diagnostico conceito@<IP> "echo entrei"
 ```
 
-Só depois de ver `entrei` a primeira janela pode fechar. A partir daí a VPS
-não aceita mais senha — só chave. Se algo der errado antes disso, você ainda
-está logado e consegue desfazer.
+Só depois de ver `entrei` a primeira janela pode fechar. A partir daí a VPS não
+aceita mais senha — só chave. Se algo der errado antes disso, você ainda está
+logado como root e consegue desfazer.
 
 Confirme o firewall (critério 7):
 
@@ -85,7 +135,8 @@ Confirme o firewall (critério 7):
 ssh -i ~/.ssh/diagnostico conceito@<IP> "sudo ufw status verbose"
 ```
 
-Tem de aparecer 22, 80 e 443. Mais nada.
+Tem de aparecer 22, 80 e 443. Mais nada. Se disser `inativo`, o passo 5 do
+provisionamento não chegou a rodar.
 
 E que senha não entra mais (critério 8) — este comando tem de **falhar**:
 
