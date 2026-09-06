@@ -98,6 +98,34 @@ jobs:
           # known_hosts vem de secret, não de ssh-keyscan: buscar a chave do
           # servidor na hora é confiar em quem responder naquele momento.
           printf '%s\n' "$CONHECIDOS" > ~/.ssh/known_hosts
+      - name: os segredos de conexão têm a forma certa
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USUARIO: ${{ secrets.DEPLOY_USER }}
+        run: |
+          # Sem esta conferência o sintoma é o `ssh` dizendo "hostname contains
+          # invalid characters" — verdadeiro, mas não diz qual secret nem o
+          # quê. E o valor não pode ser impresso: é segredo. Então se diz o
+          # que está errado sem mostrar o conteúdo.
+          erro=0
+          case "$HOST" in
+            *://*)      echo "DEPLOY_HOST tem esquema (http:// ou https://). Só o nome ou o IP."; erro=1 ;;
+            *@*)        echo "DEPLOY_HOST tem usuário (algo@). O usuário vai em DEPLOY_USER."; erro=1 ;;
+            *:*)        echo "DEPLOY_HOST tem porta ou dois-pontos. Só o nome ou o IP."; erro=1 ;;
+            */*)        echo "DEPLOY_HOST tem barra. Só o nome ou o IP."; erro=1 ;;
+            *[[:space:]]*) echo "DEPLOY_HOST tem espaço ou quebra de linha — costuma vir colado junto."; erro=1 ;;
+            "")         echo "DEPLOY_HOST está vazio."; erro=1 ;;
+          esac
+          case "$USUARIO" in
+            "")         echo "DEPLOY_USER está vazio."; erro=1 ;;
+            *[[:space:]]*) echo "DEPLOY_USER tem espaço ou quebra de linha."; erro=1 ;;
+          esac
+          if [ "$erro" -ne 0 ]; then
+            echo "Corrija em Settings > Secrets and variables > Actions e dispare de novo."
+            exit 1
+          fi
+          echo "DEPLOY_HOST e DEPLOY_USER têm a forma esperada."
+
       - name: enviar e publicar
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
