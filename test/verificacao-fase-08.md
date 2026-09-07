@@ -32,8 +32,8 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 | 8 | SSH por senha recusado | **PASSOU na VPS** — `sshd -T` responde `passwordauthentication no` e `permitrootlogin no`; a armadilha da ordem dos arquivos foi provada |
 | 9 | Deploy por push em `main` publica | **PASSOU** — release real publicado em 06/09/2026; a aprovação virou `workflow_dispatch` (ver nota abaixo) |
 | 10 | Rollback executado e cronometrado | **PASSOU na VPS** — 06/09/2026, `ROLLBACK CONCLUÍDO em 0s`, conferido no fio |
-| 11 | `pg_dump` semanal e **uma restauração testada** | **passou** — restauração completa, ver abaixo |
-| 12 | Alerta de uptime dispara em teste | **monitor de dentro pronto**; o de fora é conta de serviço |
+| 11 | `pg_dump` semanal e **uma restauração testada** | **passou em contêiner** — falta o backup real da VPS (etapa 8) |
+| 12 | Alerta de uptime dispara em teste | **PASSOU na VPS** — queda provocada em 07/09/2026, alerta em **4 min 39 s** |
 
 ---
 
@@ -562,3 +562,48 @@ responder `Connection refused` — o `ufw` as libera, o pacote chega ao kernel,
 não há socket, volta um RST. Medido de fora, deram **timeout**. Não reproduzível
 sem derrubar o site de novo; a medição está no roteiro para ser feita de graça
 na próxima parada planejada.
+
+## O critério 12, medido numa queda provocada (07/09/2026)
+
+Dois monitores, de naturezas diferentes, os dois exercitados contra falhas
+reais — nenhum dos dois foi dado como pronto por estar configurado.
+
+**De dentro — healthchecks.io.** É *dead-man's-switch*: nunca acessa o site,
+espera receber um ping por período e alerta quando o ping não chega. O
+`monitorar.sh` reportou uma falha verdadeira (`nunca houve backup`) e a saída
+confirmou `(falha reportada ao healthchecks)`. Ele cobre "o cron parou", que o
+monitor externo não enxerga — mas detecta por silêncio, em 1 dia + 1 hora.
+
+**De fora — UptimeRobot**, `https://appconceito.com.br/health` a cada 5 minutos.
+O nginx foi parado de propósito e o relógio corrido:
+
+```
+parado as 00:16:21
+alerta recebido 00:21
+```
+
+**4 min 39 s.** Dentro do ciclo de 5 minutos, como se espera de um serviço que
+não pode detectar mais rápido do que verifica.
+
+A queda controlada durou cerca de 5 minutos. A de ontem, sem preparo, durou 41
+— a diferença inteira foi ter o comando de voltar já digitado numa aba do
+console antes de parar.
+
+### A pergunta em aberto tem resposta
+
+Com o nginx parado, a medição de fora deu o esperado:
+
+```
+* connect to 179.199.144.151 port 443 failed: Connection refused
+```
+
+`Connection refused` em 2 ms: o `ufw` libera a porta, o kernel responde na hora
+que não há socket. O **timeout** medido em 06/09 não era comportamento da
+máquina — era o IP de quem media, banido pelo fail2ban. E o ban descartava
+também 80 e 443, mais amplo do que a regra `-p tcp --dports 22 -j f2b-sshd`
+sugeria ao ser lida isoladamente.
+
+Fica a lição de medição: **`refused` e `timed out` não são graus do mesmo
+problema.** Refused é resposta ativa — chegou e alguém disse não. Timeout é
+pacote descartado — nem chegou. Confundir os dois custou, nesta fase, duas
+investigações inteiras na direção errada.
