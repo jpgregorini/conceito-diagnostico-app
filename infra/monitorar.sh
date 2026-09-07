@@ -12,6 +12,15 @@
 # manda o texto para lá (healthchecks.io, Discord, Slack, o que o escritório
 # usar).
 #
+# Dois protocolos, porque os serviços são de duas naturezas:
+#   - healthchecks.io (hc-ping.com) é dead-man's-switch: ele NUNCA acessa o
+#     site. Espera receber um ping por período; POST na URL base = "deu certo",
+#     POST em <URL>/fail = "deu errado", silêncio = "o monitor morreu". Por
+#     isso aqui ele é pingado nos dois casos — mandar só na falha diria a ele
+#     "está tudo bem" justamente quando não está.
+#   - Slack/Discord são canais de aviso: só recebem quando há problema, senão
+#     viram ruído diário que ninguém mais lê.
+#
 # SEM webhook o alerta não sai da máquina: o cron redireciona a saída para
 # /var/log/diagnostico-monitor.log e para por aí. Um alerta que espera alguém
 # entrar na VPS e ler um log chega sempre depois do dano — o certificado já
@@ -64,16 +73,31 @@ else
   alerta "nunca houve backup ($EST não existe)"
 fi
 
+# O healthchecks.io precisa saber também que deu certo — é o silêncio que
+# ele interpreta como falha. Os canais de conversa, não: só falam quando há
+# o que dizer.
+eh_deadman() { [[ "${MONITOR_WEBHOOK:-}" == *hc-ping.com/* ]]; }
+
 if [[ ${#problemas[@]} -eq 0 ]]; then
   echo "tudo certo."
+  if eh_deadman; then
+    curl -fsS -m 20 "$MONITOR_WEBHOOK" >/dev/null && echo "(ping de sucesso enviado)" \
+      || echo "(FALHOU o ping de sucesso — o healthchecks vai alertar por silêncio)"
+  fi
   exit 0
 fi
 
 TEXTO="Diagnóstico Conceito — ${#problemas[@]} alerta(s): $(printf '%s; ' "${problemas[@]}")"
-if [[ -n "${MONITOR_WEBHOOK:-}" ]]; then
-  # "text" e "content" no mesmo corpo de propósito: o Slack lê text, o Discord
-  # lê content, e o healthchecks.io ignora os dois e usa só o corpo. Assim o
-  # escritório escolhe o canal sem precisar mexer neste script.
+if eh_deadman; then
+  # O corpo vira a "última saída" mostrada no painel do healthchecks.
+  if curl -fsS -m 20 --data-raw "$TEXTO" "${MONITOR_WEBHOOK%/}/fail" >/dev/null; then
+    echo "(falha reportada ao healthchecks)"
+  else
+    echo "(FALHOU reportar a falha — o canal de aviso também precisa ser vigiado)"
+  fi
+elif [[ -n "${MONITOR_WEBHOOK:-}" ]]; then
+  # "text" e "content" no mesmo corpo de propósito: o Slack lê text e o
+  # Discord lê content. Assim o escritório escolhe o canal sem mexer aqui.
   CORPO="$(TEXTO="$TEXTO" python3 -c 'import json,os; t=os.environ["TEXTO"]; print(json.dumps({"text":t,"content":t}))')"
   if curl -fsS -m 20 -X POST -H 'content-type: application/json' --data "$CORPO" "$MONITOR_WEBHOOK" >/dev/null; then
     echo "(alerta enviado)"
