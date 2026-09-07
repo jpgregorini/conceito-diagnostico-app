@@ -491,17 +491,47 @@ sudo bash /opt/diagnostico/monitorar.sh
 que alguém lê. Uma VPS caída não roda o cron que avisaria que ela caiu — por
 isso o de fora não é redundância.
 
-Depois de criar, **derrube o site de propósito** e veja o alerta chegar:
+### 9c. Derrubar o site de propósito — na ordem certa
 
-**`[VPS]`**
+Sem este teste o critério 12 não fecha: um monitor configurado e nunca
+exercitado é uma suposição, não um aviso.
+
+> **A ordem importa, e custou 41 minutos de site fora do ar em 06/09/2026.**
+> Na primeira tentativa o `stop` foi dado antes de o acesso estar garantido;
+> o SSH falhou logo depois e o site ficou parado das 21:34 às 22:15, até o
+> console da Hostinger levantar de volta. Derrubar é fácil; levantar exige um
+> caminho que você já testou.
+
+**Antes de parar qualquer coisa**, cumpra as três:
+
+1. o monitor de fora já está criado e recebendo (não "criado agora mesmo");
+2. o console da Hostinger está aberto **numa aba separada** — ele não passa
+   por SSH e é o que sobra quando o SSH falha;
+3. nessa aba, o comando de voltar já está **digitado e sem Enter**:
+
 ```bash
-sudo systemctl stop nginx
+systemctl start nginx
 ```
 
-**`[VPS]`** (depois que o alerta chegar)
+Só então, em outra aba:
+
+**`[CONSOLE HOSTINGER]`**
 ```bash
-sudo systemctl start nginx
+systemctl stop nginx; date '+parado as %H:%M:%S'
 ```
+
+Aproveite a janela para uma medição de graça, do seu Mac — com o nginx parado,
+o esperado é `Connection refused` (o `ufw` libera a porta, o kernel responde
+que não há ninguém escutando). Em 06/09/2026 deu **timeout**, e isso ficou sem
+explicação:
+
+**`[MAC]`**
+```bash
+curl -v --max-time 8 https://appconceito.com.br/health 2>&1 | grep -i 'refused\|timed out\|connected'
+```
+
+Quando o alerta chegar, anote a hora e dê Enter na aba que já estava pronta.
+O tempo entre o `parado as` e a chegada do alerta é o número do critério 12.
 
 ---
 

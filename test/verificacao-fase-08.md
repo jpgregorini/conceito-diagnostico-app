@@ -518,3 +518,47 @@ disco nem o código HTTP.
 
 Rodado de novo em seguida, o app voltou — o rollback alterna entre os dois
 releases.
+
+## A queda de 41 minutos, e o que ela provou (06/09/2026)
+
+O passo do roteiro que manda derrubar o nginx de propósito foi executado às
+**21:34:14**. O acesso por SSH falhou logo em seguida, e o site só voltou às
+**22:15:53**, pelo console da Hostinger. **41 minutos fora do ar.**
+
+O `journalctl -u nginx` mostra parada limpa, não queda:
+
+```
+set 06 21:34:14  Stopping A high performance web server...
+set 06 21:34:14  nginx.service: Deactivated successfully.
+set 06 22:15:53  Started A high performance web server...
+```
+
+`Deactivated successfully` é `systemctl stop`. Um crash apareceria como
+`Main process exited, code=killed` ou `status=1`.
+
+**Nenhum aviso chegou a ninguém durante os 41 minutos.** O monitor de dentro só
+roda às 07:00; o healthchecks.io percebe silêncio em 1 dia; o monitor externo,
+que veria em 5 minutos, ainda não existia. É exatamente o buraco que o critério
+12 fecha — e ele se demonstrou sozinho, sem ensaio.
+
+Três defeitos de processo, todos meus, corrigidos em `roteiro-deploy.md`:
+
+1. **O passo mandava derrubar antes de garantir como levantar.** A ordem certa
+   está agora escrita: monitor externo já recebendo, console aberto em outra
+   aba, comando de voltar digitado e sem Enter. Derrubar é fácil; levantar
+   exige um caminho já testado.
+2. **Sondar a porta 22 com TCP cru bane quem sonda.** No diagnóstico eu abri
+   conexões em 22 com `/dev/tcp` e `nc` sem completar o handshake; o sshd
+   registra `Did not receive identification string` e o jail `sshd` conta como
+   ataque. O IP do diagnóstico foi banido pelo próprio diagnóstico.
+3. **Eu li o sintoma errado.** Concluí "está caindo tudo, de todo mundo, e os
+   serviços devem estar rodando". Era o contrário: o nginx estava parado e o
+   bloqueio da 22 valia para um IP só. O que salvou foi pedir a evidência
+   (`ufw status`, `systemctl is-active`, `fail2ban-client status`) antes de
+   agir sobre a hipótese.
+
+**Uma pergunta em aberto.** Com o nginx parado, as portas 80 e 443 deveriam
+responder `Connection refused` — o `ufw` as libera, o pacote chega ao kernel,
+não há socket, volta um RST. Medido de fora, deram **timeout**. Não reproduzível
+sem derrubar o site de novo; a medição está no roteiro para ser feita de graça
+na próxima parada planejada.
