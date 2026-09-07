@@ -32,7 +32,7 @@ O que resta é o que exige a máquina, o domínio e as contas do João:
 | 8 | SSH por senha recusado | **PASSOU na VPS** — `sshd -T` responde `passwordauthentication no` e `permitrootlogin no`; a armadilha da ordem dos arquivos foi provada |
 | 9 | Deploy por push em `main` publica | **PASSOU** — release real publicado em 06/09/2026; a aprovação virou `workflow_dispatch` (ver nota abaixo) |
 | 10 | Rollback executado e cronometrado | **PASSOU na VPS** — 06/09/2026, `ROLLBACK CONCLUÍDO em 0s`, conferido no fio |
-| 11 | `pg_dump` semanal e **uma restauração testada** | **passou em contêiner** — falta o backup real da VPS (etapa 8) |
+| 11 | `pg_dump` semanal e **uma restauração testada** | **PASSOU na VPS** — dump real de 07/09/2026, restaurado e conferido |
 | 12 | Alerta de uptime dispara em teste | **PASSOU na VPS** — queda provocada em 07/09/2026, alerta em **4 min 39 s** |
 
 ---
@@ -607,3 +607,55 @@ Fica a lição de medição: **`refused` e `timed out` não são graus do mesmo
 problema.** Refused é resposta ativa — chegou e alguém disse não. Timeout é
 pacote descartado — nem chegou. Confundir os dois custou, nesta fase, duas
 investigações inteiras na direção errada.
+
+## O critério 11 com o banco de verdade (07/09/2026)
+
+O `backup-cron.sh` rodou na VPS contra a Supabase de produção, pela conexão
+**direta** (a VPS tem IPv6 de saída, então o pooler não foi necessário) e com
+`pg_dump 17.11` vindo do repositório PGDG — o cliente 14 da Ubuntu 22.04
+recusaria o servidor 17.
+
+```
+[07/09/2026 09:54] iniciando backup em /var/backups/diagnostico/diagnostico-2026-09-07.dump
+  ok — 60378 bytes, 106 objetos
+```
+
+O arquivo veio pela SFTP e foi **aberto** num Postgres 17 descartável:
+
+```
+    erros do pg_restore (fora o ruído esperado): 0
+
+ empresas | lancamentos | pessoas | tributos | fechamentos | importacoes
+        6 |           1 |       3 |        6 |           1 |           0
+
+ receita_simples | receita_demais
+               0 |      776035.95
+```
+
+**59K é pequeno, e está correto:** a base ainda tem só dados de teste — a
+migração do arquivo do contador é a fase 07 e ainda não rodou. A partir dela o
+número sobe muito, e passa a ser um sinal por si só: um backup que encolhe de
+uma semana para a outra é backup quebrado.
+
+Duas armadilhas da string de conexão, resolvidas aqui e que voltam sempre:
+
+1. **A senha precisa de percent-encoding na URI.** A do banco termina em `@@`,
+   e um `@` cru faz o parser ler o último como separador de host. Vira `%40%40`.
+   A alternativa sem codificação é `export PGPASSWORD='...'` no mesmo arquivo —
+   com `export`, senão a variável não alcança o `pg_dump`, que é processo filho.
+2. **A senha nunca passou pelo chat nem pelo repositório.** Foi do painel da
+   Supabase direto para o `nano`, e mora em `/etc/diagnostico/backup.env`, modo
+   600 do root. A conferência foi feita com a senha mascarada por `sed`.
+
+O que este backup **não** salva: o schema `auth`. Contas e senhas são da
+Supabase e não saem por `pg_dump` de usuário comum. Se a conta sumir, as
+pessoas são recriadas à mão; os anos de lançamentos, não. É essa a perda que
+ele evita.
+
+---
+
+## Os 12 critérios estão fechados
+
+Todos verificados na máquina real entre 06 e 07/09/2026. O que resta da fase é
+operacional, não de mecanismo: testar de dentro do escritório (etapa 10) e
+anunciar (etapa 11).
