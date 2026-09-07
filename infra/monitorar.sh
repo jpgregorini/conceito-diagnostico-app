@@ -10,8 +10,12 @@
 #
 # Alerta: se MONITOR_WEBHOOK estiver definido em /etc/diagnostico/monitor.env,
 # manda o texto para lá (healthchecks.io, Discord, Slack, o que o escritório
-# usar). Sem webhook, o cron manda para o e-mail local do root — que só existe
-# se houver MTA. Ver infra/README.md.
+# usar).
+#
+# SEM webhook o alerta não sai da máquina: o cron redireciona a saída para
+# /var/log/diagnostico-monitor.log e para por aí. Um alerta que espera alguém
+# entrar na VPS e ler um log chega sempre depois do dano — o certificado já
+# venceu, o backup já falta há semanas. Ver infra/README.md.
 set -uo pipefail
 
 DOMINIO="${DOMINIO:-appconceito.com.br}"
