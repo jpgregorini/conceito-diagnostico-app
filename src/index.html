@@ -265,6 +265,143 @@
   /* Medidor de força de senha (4.3) */
   .forcabar{height:4px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}
   .forcabar i{display:block;height:100%;width:0;background:var(--red);transition:width .15s,background .15s}
+  /* ===================== RESPONSIVO / MOBILE =====================
+     Tudo o que segue vale apenas abaixo de 821px. Acima do breakpoint
+     nenhuma destas regras alcança o app — o layout de computador continua
+     sendo exatamente o que era.
+
+     A tela espremida no celular tinha uma causa só: `.app{display:flex}` com
+     `.side{flex:0 0 290px}`. Num aparelho de 375px a barra lateral comia 290
+     e sobravam 85px para o conteúdo. No mobile a barra sai do fluxo e vira
+     gaveta; `.app` passa a `block` e `.main` fica com a largura inteira. */
+  .navtoggle,.navclose{display:none}
+  .navscrim{display:none}
+
+  @media(max-width:820px){
+    /* --- gaveta --- */
+    .app{display:block}
+    .side{
+      position:fixed;top:0;left:0;z-index:80;
+      width:min(84vw,300px);flex-basis:auto;
+      /* `dvh` acompanha a barra de endereço que aparece e some no navegador
+         do celular; o `vh` acima fica de reserva para quem não conhece dvh. */
+      height:100vh;height:100dvh;
+      transform:translateX(-100%);transition:transform .22s ease;
+      box-shadow:0 0 40px rgba(15,23,42,.55)
+    }
+    body.navopen{overflow:hidden}
+    body.navopen .side{transform:translateX(0)}
+    .navscrim{
+      display:block;position:fixed;inset:0;z-index:79;
+      background:rgba(15,23,42,.55);
+      opacity:0;pointer-events:none;transition:opacity .22s
+    }
+    body.navopen .navscrim{opacity:1;pointer-events:auto}
+    .navtoggle{
+      display:inline-flex;align-items:center;justify-content:center;
+      width:40px;height:40px;flex:0 0 40px;
+      border:1px solid var(--line);border-radius:10px;
+      background:#fff;color:var(--ink);font-size:18px;line-height:1
+    }
+    .navtoggle:hover{background:#f1f5f9}
+    .navclose{
+      display:inline-flex;align-items:center;justify-content:center;
+      width:32px;height:32px;flex:0 0 32px;margin-left:auto;
+      border:none;border-radius:8px;
+      background:rgba(255,255,255,.08);color:#e2e8f0;font-size:15px;line-height:1
+    }
+    .navclose:hover{background:rgba(255,255,255,.18)}
+
+    /* --- topbar --- */
+    .topbar{padding:10px 12px;gap:10px}
+    .topbar .title{font-size:15px}
+    .topbar .sub{font-size:11px}
+    /* As abas somam sete e quebravam num bloco alto. Viram uma faixa que
+       rola na horizontal, sem empurrar o conteúdo para baixo. */
+    .tabs{
+      width:100%;margin-left:0;gap:6px;
+      flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;
+      padding-bottom:2px
+    }
+    .tab{flex:0 0 auto;padding:8px 12px;font-size:12.5px}
+
+    /* --- conteúdo --- */
+    .content{padding:16px 12px}
+    .card{margin-bottom:14px}
+    .card .head{padding:12px 14px}
+    .card .body{padding:14px}
+    .kpis{grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+    .kpi{padding:12px}
+    .kpi .val{font-size:17px}
+    .empty{height:55vh}
+
+    /* --- tabelas ---
+       A rolagem lateral já existia; aqui ela ganha inércia de toque e para
+       de arrastar a página junto ao chegar no fim. A sombra na primeira
+       coluna é o que mostra que a grade está deslizando por baixo dela. */
+    .scroll{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+    table.tbl{font-size:12px}
+    table.tbl th,table.tbl td{padding:6px 8px}
+    table.tbl th:first-child,table.tbl td:first-child{box-shadow:7px 0 9px -7px rgba(15,23,42,.28)}
+
+    /* --- formulários ---
+       16px não é capricho de tipografia: abaixo disso o Safari do iPhone dá
+       zoom sozinho ao focar o campo e desalinha a tela inteira. */
+    input,select,textarea{font-size:16px}
+    .field input,.field select,.field textarea{padding:10px 12px}
+    .btn{min-height:40px;padding:10px 14px}
+    .btn.sm{min-height:36px;font-size:12.5px}
+    .chip{min-height:36px}
+    .toolbar{padding:12px;gap:8px}
+    .toolbar .grow{flex:1 1 100%;min-width:0}
+    .toolbar .acts{margin-left:0;width:100%}
+    .toolbar .acts .btn{flex:1 1 auto}
+    .rowsplit .field{flex:1 1 100%}
+    .cnpjrow{flex-wrap:wrap}
+    .cnpjrow input{flex:1 1 100%}
+    .socio{padding:12px}
+    .drop{padding:18px}
+    .cand{flex-wrap:wrap}
+    .cand .ck{flex:1 1 100%;order:3}
+
+    /* --- sobreposições --- */
+    .toast{max-width:calc(100vw - 24px);bottom:16px}
+    .modal{padding:14px}
+    .modal .box{padding:18px}
+    .modal .box .acts{flex-wrap:wrap}
+    .modal .box .acts .btn{flex:1 1 auto}
+    .popup{padding:10px}
+    .popup .pbox{max-height:92vh;max-height:92dvh}
+    .popup .phead{padding:12px 14px}
+    .popup .pbody{padding:14px}
+    .authoverlay{padding:14px}
+    .authoverlay #authBox{padding:22px 18px}
+
+    /* --- DRE (as duas versões) --- */
+    .dre-per{grid-template-columns:1fr 1fr}
+    .dre-wm{width:140px}
+    table.dre-tbl td{padding:5px 8px;font-size:12px}
+    .dre2{padding:12px;border-radius:16px}
+    .dre2-hd h2{font-size:17px}
+    .dre2-razao{font-size:13.5px}
+    .dre2-ym{grid-template-columns:1fr;gap:8px;margin:12px 0}
+    .dre2-ym>div{font-size:15px;padding:10px}
+    .dre2-card{padding:12px}
+    .dre2-row{gap:9px}
+    .dre2-row .rlab,.dre2-row .rval{font-size:13.5px}
+    .dre2-total{flex-direction:column}
+    .dre2-total .t2{text-align:left;min-width:0}
+    .dre2-va{grid-template-columns:1fr}
+    .dre2-va .cell:first-child{border-right:none;border-bottom:1px solid #eef2f8}
+    .dre2-cbs{flex-direction:column;text-align:center;gap:10px;padding:14px}
+    .dre2-wm{width:180px}
+  }
+
+  /* Duas colunas de KPI cabem em 375px — cada tile fica com 171px e o valor
+     em reais entra numa linha. Abaixo de 341px não cabe mais, e aí empilha. */
+  @media(max-width:340px){
+    .kpis{grid-template-columns:1fr}
+  }
 </style>
 </head>
 <body>
@@ -278,8 +415,8 @@
   <g id="conceitoLogo"><g clip-path="url(#cTop)"><use href="#cMark" fill="url(#cLg)"/></g><g clip-path="url(#cBot)"><use href="#cMark" fill="url(#cDg)"/></g></g>
 </defs></svg>
 <div class="app">
-  <aside class="side">
-    <div class="brand"><div style="display:flex;align-items:center;gap:12px"><svg viewBox="0 0 156 116" style="width:42px;height:auto;flex:0 0 auto"><use href="#conceitoLogo"/></svg><div><h1>Diagnóstico Conceito</h1><p>Assessoria e Negócios</p></div></div></div>
+  <aside class="side" id="sideNav">
+    <div class="brand"><div style="display:flex;align-items:center;gap:12px"><svg viewBox="0 0 156 116" style="width:42px;height:auto;flex:0 0 auto"><use href="#conceitoLogo"/></svg><div><h1>Diagnóstico Conceito</h1><p>Assessoria e Negócios</p></div><button class="navclose" data-act="fecharNav" aria-label="Fechar menu">✕</button></div></div>
     <nav class="navmenu" id="navmenu"></nav>
     <div class="foot">
       <div id="authBadge"></div>
@@ -297,6 +434,7 @@
   </aside>
   <main class="main">
     <div class="topbar">
+      <button class="navtoggle" id="navToggle" data-act="alternarNav" aria-label="Abrir menu" aria-expanded="false" aria-controls="sideNav">☰</button>
       <div>
         <div class="title" id="tbTitle">Diagnóstico Conceito</div>
         <div class="sub" id="tbSub"></div>
@@ -306,6 +444,7 @@
     <div class="content" id="content"></div>
   </main>
 </div>
+<div class="navscrim" id="navScrim" data-act="fecharNav" aria-hidden="true"></div>
 <div class="toast" id="toast"></div>
 <div class="popup" id="popup"><div class="pbox"><div class="phead"><h3 id="popTitle"></h3><button class="btn out sm" style="margin-left:auto" onclick="closePopup()">✕ Fechar</button></div><div class="pbody" id="popBody"></div></div></div>
 <div class="modal" id="modal"><div class="box"><h3 id="mTitle"></h3><p id="mMsg"></p><div class="acts"><button class="btn out" onclick="closeModal()">Cancelar</button><button class="btn danger" id="mOk">Confirmar</button></div></div></div>

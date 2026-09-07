@@ -230,6 +230,10 @@ const ACOES_CLIQUE = {
   impEnsaiar:           ()=> ensaiarImportacao(),
   impConfirmar:         ()=> confirmarImportacao(),
   impRecomecar:         ()=> { limparImportacao(); render(); },
+  // Gaveta do celular. O ✕ dentro dela e o fundo escurecido apontam para a
+  // mesma ação; quem fecha de verdade é `fecharNav`.
+  alternarNav:          ()=> alternarNav(),
+  fecharNav:            ()=> fecharNav(),
 };
 function despachar(ev){
   const el = ev.target.closest && ev.target.closest('[data-act]');
@@ -259,6 +263,7 @@ function instalarDelegacao(){
   document.body.addEventListener('click', despachar);
   document.body.addEventListener('keydown', despacharEnter);
   document.body.addEventListener('input', despacharForca);
+  document.addEventListener('keydown', (ev)=>{ if(ev.key==='Escape') fecharNav(); });
 }
 
 /* ============================ CÁLCULOS ============================ */
@@ -353,6 +358,20 @@ const NAVDEF=[
   {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'},{n:'auditoria',ic:'🧾',lab:'Auditoria de Fechamento'}]},
 ];
 function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
+/* ---------- GAVETA DO CELULAR ----------
+   Estado de tela, não de aplicação: vive numa classe no <body>, não entra em
+   `state` e não vai para backup nenhum. Acima de 820px a classe fica sem
+   efeito — todas as regras que a leem estão dentro do @media, então não há
+   o que limpar quando o aparelho gira ou a janela cresce. */
+function abrirNav(){
+  document.body.classList.add('navopen');
+  const b=$('#navToggle'); if(b) b.setAttribute('aria-expanded','true');
+}
+function fecharNav(){
+  document.body.classList.remove('navopen');
+  const b=$('#navToggle'); if(b) b.setAttribute('aria-expanded','false');
+}
+function alternarNav(){ document.body.classList.contains('navopen') ? fecharNav() : abrirNav(); }
 // FASE 04 — o grupo Administração é acrescentado à definição, não injetado por
 // override. `navPermitido` filtra item a item; hoje só 'usuarios' é restrito.
 function navGrupos(){
@@ -367,7 +386,7 @@ function navGrupos(){
   return grupos;
 }
 function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=navGrupos().map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
-function goNav(n){ comAvisoDeSaida(()=>{ state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }); }
+function goNav(n){ comAvisoDeSaida(()=>{ fecharNav(); state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }); }
 async function pdfText(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let t=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); t+=c.items.map(i=>i.str).join(' ')+'\n'; } return t; }
 function regimeDaNav(){ return state.nav==='diag-demais'?'demais':'simples'; }
 function abrirDiag(id){ comAvisoDeSaida(()=>{ state.empId=id; state.view='painel'; descartarRascunho(); renderTop(); render(); }); }

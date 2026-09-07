@@ -709,6 +709,26 @@
       "funcoesRemovidas": [],
       "onclickDelta": 0,
       "motivo": "A migração acrescenta uma tela de admin e a regra pura por trás dela. Nada da entrega original foi alterado: o app antigo não tinha importação de backup para servidor."
+    },
+    "11": {
+      "titulo": "Responsivo mobile",
+      "funcoesAdicionadas": [
+        {
+          "nome": "abrirNav",
+          "motivo": "11.1 — abre a gaveta de navegação do celular; marca a classe no <body> e atualiza aria-expanded"
+        },
+        {
+          "nome": "fecharNav",
+          "motivo": "11.1 — fecha a gaveta. Chamada pelo ✕, pelo fundo escurecido, pelo Esc e por goNav ao trocar de tela"
+        },
+        {
+          "nome": "alternarNav",
+          "motivo": "11.1 — ação do botão ☰ da topbar; decide entre abrir e fechar"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "motivo": "O app foi entregue para tela de computador. No celular `.side{flex:0 0 290px}` dentro de `.app{display:flex}` deixava ~85px de conteúdo num aparelho de 375px. A barra lateral virou gaveta abaixo de 821px. Mudança de camada de apresentação: nenhuma regra de cálculo, nenhum acesso a dados e nenhuma constante de domínio foi tocada, e acima do breakpoint o layout de computador é idêntico. Os três cliques novos entram por `data-act`, não por onclick — daí o delta zero."
     }
   }
 }
