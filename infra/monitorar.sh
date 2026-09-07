@@ -78,6 +78,14 @@ fi
 # o que dizer.
 eh_deadman() { [[ "${MONITOR_WEBHOOK:-}" == *hc-ping.com/* ]]; }
 
+# Um monitor que não avisa ninguém e não diz que não avisa é pior que nenhum:
+# ele passa a sensação de vigilância. Em 06/09/2026 a URL ficou comentada no
+# monitor.env e o script rodou bonito, calado, sem canal nenhum.
+if [[ -z "${MONITOR_WEBHOOK:-}" ]]; then
+  echo "  AVISO   sem MONITOR_WEBHOOK: nada sai desta máquina."
+  echo "          confira $ENV_FILE — a linha do exemplo vem comentada com '#'."
+fi
+
 if [[ ${#problemas[@]} -eq 0 ]]; then
   echo "tudo certo."
   if eh_deadman; then

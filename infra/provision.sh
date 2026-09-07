@@ -266,7 +266,15 @@ DATABASE_URL=
 CONF
 fi
 chmod 600 /etc/diagnostico/backup.env
-[[ -e /etc/diagnostico/monitor.env ]] || printf '# MONITOR_WEBHOOK=https://...\n' > /etc/diagnostico/monitor.env
+# O exemplo precisa vir comentado (descomentado, a URL falsa faria o monitor
+# reportar para lugar nenhum e achar que reportou). Mas a instrução tem de
+# estar na frente de quem edita: colar a URL sobre o exemplo e esquecer o '#'
+# deixa o monitor calado, e foi o que aconteceu em 06/09/2026.
+[[ -e /etc/diagnostico/monitor.env ]] || cat > /etc/diagnostico/monitor.env <<'CONF'
+# Para onde vão os alertas do monitorar.sh. Sem isto, NADA sai desta máquina.
+# Cole a URL abaixo E APAGUE O '#' do início da linha:
+# MONITOR_WEBHOOK=https://...
+CONF
 chmod 600 /etc/diagnostico/monitor.env
 
 # Domingo 03:15, antes de qualquer expediente. Segunda de manhã, se algo deu
