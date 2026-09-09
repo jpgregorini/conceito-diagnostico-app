@@ -43,9 +43,20 @@ test('analista faz tudo, menos a tela de usuários', () => {
   assert.equal(app.navPermitido('usuarios'), false);
 });
 
+/* Feedback do escritório: fechar é rotina de analista, reabrir não é.
+   Reabrir desfaz um mês auditado e mexe na cadeia de ICMS dos meses
+   seguintes (6.6) — passa a ser ato de administrador. As duas ações
+   deixam de andar juntas, então o teste vigia a separação. */
+test('analista fecha, mas não reabre', () => {
+  logadoComo('analista');
+  assert.equal(app.can('fechar'), true);
+  assert.equal(app.can('reabrir'), false);
+});
+
 test('admin faz tudo', () => {
   logadoComo('admin');
   assert.equal(app.can('fechar'), true);
+  assert.equal(app.can('reabrir'), true);
   assert.equal(app.can('usuarios'), true);
   assert.equal(app.navPermitido('usuarios'), true);
 });
@@ -54,6 +65,7 @@ test('papel desconhecido não vira acesso liberado', () => {
   // Se um papel novo aparecer no banco sem passar por aqui, o padrão é negar.
   logadoComo('estagiario');
   assert.equal(app.can('fechar'), false);
+  assert.equal(app.can('reabrir'), false);
   assert.equal(app.can('usuarios'), false);
 });
 

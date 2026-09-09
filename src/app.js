@@ -620,7 +620,7 @@ function drFechamentoBar(e){
     : (l&&l.fechamento&&l.fechamento.fechado
         ? `<span class="badge" title="Alíquotas congeladas no fechamento">alíquotas congeladas</span>` : '');
   return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    ${!tri?(can('fechar')?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamentoComp()">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:`<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`):''}
+    ${!tri?botaoFechamento(fechado,'toggleFechamentoComp()'):''}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${compLabel(comp)}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${st} ${marca}</div></div>
     <div style="margin-left:auto;display:flex;gap:8px">
@@ -654,7 +654,7 @@ function viewDemaisLancamento(){
   const apur=apuracaoComRascunho(e,state.ano)[mesAtual];
   const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
   return drCompSelector()+drFechamentoBar(e)+
-  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. Use <b>↺ Reabrir</b> acima para editar.</div></div>`
+  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. ${can('reabrir')?'Use <b>↺ Reabrir</b> acima para editar.':'Para editar, peça a reabertura a um <b>administrador</b>.'}</div></div>`
    :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos. Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
   <form id="drForm" onsubmit="return false">
   <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3><button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">${can('tributos')?'⚙ Cadastrar impostos / alíquotas':'⚙ Ver impostos / alíquotas'}</button></div><div class="body">
@@ -842,10 +842,26 @@ function fmtDT(iso){ if(!iso)return ''; const d=new Date(iso); return d.toLocale
 // FASE 04 · 4.6 — vem da sessão, não de `db.config.usuario`. Antes qualquer um
 // digitava qualquer nome no campo da barra lateral e "fechava" como outra pessoa.
 function usuarioAtual(){ return (AUTH.nome&&String(AUTH.nome).trim())||''; }
+/* O botão da barra de fechamento, que deixou de ser um `can()` só.
+ *
+ * Fechar continua sendo rotina de analista; REABRIR virou ato de admin
+ * (guard.js). Como os dois estados compartilhavam o mesmo botão, a regra
+ * nova precisa de um ponto único — senão a barra do Simples e a do
+ * Lucro Real/Presumido divergem na primeira alteração.
+ *
+ * Para o analista num mês fechado não sobra botão: sobra a frase que diz
+ * a quem pedir. Some sem explicação geraria chamado; desabilitado convida
+ * o clique frustrado. */
+function botaoFechamento(fechado, onclick){
+  if(!can('fechar')) return `<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`;
+  if(fechado && !can('reabrir'))
+    return `<span style="font-size:11px;color:var(--muted)">🔒 Reabertura é atribuição do administrador</span>`;
+  return `<button class="btn ${fechado?'out':'success'} sm" onclick="${onclick}" title="${fechado?'Reabrir':'Marcar fechamento realizado'}">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`;
+}
 function fechamentoBar(e){
   const l=getLancRO(e,state.ano,state.mes); const f=l.fechamento||{}; const fechado=!!f.fechado;
   return `<div class="card" style="border-left:4px solid ${fechado?'var(--green)':'var(--amber)'}"><div class="body" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-    ${can('fechar')?`<button class="btn ${fechado?'out':'success'} sm" onclick="toggleFechamento()" title="${fechado?'Reabrir':'Marcar fechamento realizado'}">${fechado?'↺ Reabrir':'✓ Fechar'}</button>`:`<span style="font-size:11px;color:var(--muted)">Somente leitura</span>`}
+    ${botaoFechamento(fechado,'toggleFechamento()')}
     <div><div style="font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:700;letter-spacing:.3px">Fechamento · ${MESES[state.mes]}/${state.ano}</div>
       <div style="font-weight:800;font-size:13px;color:${fechado?'var(--green)':'var(--amber)'}">${fechado?'FECHADO':'ABERTO'}${f.em?` <span style="font-weight:400;color:var(--muted);font-size:11px">· ${fmtDT(f.em)}${f.por?(' por '+esc(f.por)):''}</span>`:''}</div></div>
     <div style="margin-left:auto;display:flex;gap:8px">
@@ -874,7 +890,15 @@ function toggleFechamento(){
 function alternarFechamento(e, ano, mes){
   if(!exigir('fechar','Seu perfil não permite alterar o fechamento.')) return;
   const l=getLanc(e,ano,mes);
-  if(l.fechamento&&l.fechamento.fechado) pedirReabertura(e,ano,mes);
+  if(l.fechamento&&l.fechamento.fechado){
+    /* Esconder o botão não é a trava — `botaoFechamento` some para o
+       analista, mas esta função continua alcançável pelo console. A trava
+       de verdade é `reabrir_competencia()` (009), que devolve 42501. Aqui
+       o guard existe para o analista receber a frase certa em vez de
+       escrever a justificativa e só então tomar erro do servidor. */
+    if(!exigir('reabrir','Reabrir a competência é atribuição do administrador.')) return;
+    pedirReabertura(e,ano,mes);
+  }
   else fecharDaTela(e,ano,mes);
 }
 
@@ -1301,7 +1325,7 @@ function viewLancamento(){
   const e=getEmp(), l=getLanc(e,state.ano,state.mes);
   const fechado=(l.fechamento&&l.fechamento.fechado);
   return periodSelector()+fechamentoBar(e)+
-  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Mês <b>FECHADO</b> — somente leitura. Os valores não podem ser alterados. Use <b>↺ Reabrir</b> acima para editar.</div></div>`
+  (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Mês <b>FECHADO</b> — somente leitura. Os valores não podem ser alterados. ${can('reabrir')?'Use <b>↺ Reabrir</b> acima para editar.':'Para editar, peça a reabertura a um <b>administrador</b>.'}</div></div>`
    :`<div class="hint">Preencha os valores extraídos dos PDFs. Os campos calculados aparecem automaticamente no <b>Painel</b>, <b>Painel anual</b> e <b>Histórico</b>.</div>`)+`
   <form id="lancForm" onsubmit="return false"><fieldset ${fechado?'disabled':''} style="border:0;padding:0;margin:0;min-width:0">
   <div class="card"><div class="head"><h3>Receita e despesas — DRE</h3></div><div class="body">

@@ -66,6 +66,36 @@ Para um escritório de contabilidade, os três juntos significam que o fechament
 - [ ] Coluna `motivo text` em `fechamento_log`
 - [ ] Fechar não pede justificativa; reabrir sim
 
+> **Alteração posterior — 09/09/2026, por feedback do escritório.**
+> Reabrir passou a ser **atribuição exclusiva do administrador**. Fechar
+> **não** mudou: continua sendo rotina de analista.
+>
+> **Por quê.** Fechar é o fim natural do trabalho do mês — anda para frente e
+> não desfaz nada. Reabrir é o oposto: devolve à edição um mês já auditado e,
+> por causa da cadeia de ICMS (6.6), muda o saldo credor de todos os meses
+> seguintes, que podem estar na mão de outra pessoa naquele momento. Com
+> 10-15 analistas, quem desfaz precisa ser quem responde pelo estrago.
+>
+> **Onde a regra vive.** `sql/009_reabertura_admin.sql` — a função
+> `reabrir_competencia()` passou de `papel_atual() in ('admin','analista')`
+> para `papel_atual() = 'admin'`. É a única trava que conta: `authenticated`
+> não tem UPDATE na coluna `fechado`, então a função é a única porta. Ela
+> mantém o `execute` para `authenticated` de propósito — negar o privilégio
+> devolveria "function does not exist" ao analista, que é a mensagem errada;
+> assim ele recebe 42501 com um texto que diz a quem pedir.
+>
+> Na tela, `can('reabrir')` entrou em `ACOES_ADMIN` (`src/auth/guard.js`) e o
+> botão das duas barras de fechamento passou por um ponto único,
+> `botaoFechamento()`. Para o analista, num mês fechado, o botão dá lugar à
+> frase "🔒 Reabertura é atribuição do administrador" — some sem explicação
+> geraria chamado, e desabilitado convidaria o clique frustrado.
+>
+> **Verificado.** `sql/verificacao-009-reabertura-admin.sql`, 9 asserções,
+> todas passaram no Postgres local em 09/09/2026 — incluindo a de que
+> `fechar_competencia()` não regrediu e a de que uma tentativa recusada não
+> deixa linha na trilha. A migration é idempotente (rodada duas vezes, mesmo
+> resultado).
+
 ### 6.4 — Tela de auditoria
 
 - [ ] Últimos 100 eventos: empresa, competência, ação, quem, quando, motivo

@@ -120,6 +120,33 @@ Agravante: quando isso acontecer, a mensagem exibida será *"sem internet ou red
 
 **Recomendação.** Cache de consultas já feitas, tempo limite e mensagem específica para limite excedido. Custo: 3-4h.
 
+### 2.7 — Usuário desativado escapa da checagem de papel em 4 funções `[achado em 09/09/2026]`
+
+**O que acontece.** `papel_atual()` devolve NULL quando o usuário não tem perfil **ou está com `ativo = false`**:
+
+```sql
+select papel from public.profiles where id = auth.uid() and ativo = true
+```
+
+Quatro funções comparam esse resultado com `<>` ou `not in`. Em SQL, `NULL not in ('admin','analista')` **não é `true` — é NULL**, e `if NULL then` não executa. A checagem passa direto.
+
+| Função | O que um desativado ainda consegue |
+|---|---|
+| `fechar_competencia` | fechar competência |
+| `excluir_empresa` | excluir empresa |
+| `excluir_lancamento` | excluir lançamento |
+| `restaurar_empresa` | restaurar empresa excluída |
+
+**Por que importa na prática.** O administrador desativa a conta de alguém que saiu do escritório e considera a porta fechada. Mas desativar só impede login **novo**: um token emitido antes continua valendo até expirar, e com ele `auth.uid()` responde normalmente. Nessa janela a pessoa ainda executa as quatro operações acima.
+
+**O que já foi corrigido.** `reabrir_competencia` — porque a trava dela foi reescrita em 09/09/2026 e o defeito apareceu ao reexaminá-la. Ver `sql/010_reabertura_papel_nulo.sql`.
+
+**Não é defeito novo.** Existe desde as fases 06 e 07. E a correção já é padrão da casa: as três funções da fase 03 (`admin_definir_papel`, `admin_definir_ativo`, `profiles_bloqueia_autopromocao`) usam `is distinct from`, que trata NULL como valor. As de fechamento e exclusão ficaram fora do padrão.
+
+**Recomendação.** Trocar `<>` / `not in` por `is distinct from` nas quatro. É uma linha em cada, mesmo formato da 010, com a verificação correspondente. **Custo: 2-3h**, quase toda em teste — a mudança em si são quatro linhas.
+
+**Mitigação de custo zero, enquanto não for feito.** Ao desativar alguém, o administrador também derruba a sessão pelo painel da Supabase (Authentication → Users → o usuário → *Sign out user*), o que invalida o token na hora. Vale colocar isso no procedimento de desligamento.
+
 ### 2.3 — Política de segurança de conteúdo (CSP) `[dívida técnica — MEDIDA na fase 08]`
 
 Uma CSP estrita é a proteção padrão contra execução de código injetado. O app tem comandos escritos direto dentro do HTML, e aplicar CSP exigiria reescrever a camada de eventos inteira.
@@ -249,6 +276,7 @@ O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe 
 | 2.2 Limite de consulta com 15 usuários | Médio | 3-4h |
 | 1.2 Conversão de valor de planilha | Médio | 3-4h |
 | 1.4 RBT12 não confere o DAS | Médio | 4-6h |
+| 2.7 Usuário desativado escapa em 4 funções | Médio | 2-3h |
 | 2.4 Backup em texto puro | Médio | 0-3h |
 | 2.3 CSP (medida na fase 08) | Médio | 12-16h |
 | 1.5 Matriz e filial | Baixo hoje | 8-12h |

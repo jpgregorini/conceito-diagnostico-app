@@ -19,8 +19,16 @@
    `tributos` entrou na fase 05 (A1): alterar uma alíquota muda o DRE de
    TODAS as empresas de uma vez — não é operação de rotina de analista. A
    RLS (`config_tributos_write`) é quem decide de verdade; aqui é só para o
-   analista não digitar a tabela inteira antes de descobrir. */
-const ACOES_ADMIN = ['usuarios', 'tributos'];
+   analista não digitar a tabela inteira antes de descobrir.
+
+   `reabrir` entrou por feedback do escritório. Note que `fechar` NÃO está
+   aqui: fechar continua sendo rotina de analista. O que saiu da rotina foi
+   desfazer — reabrir devolve à edição um mês já auditado e muda o saldo
+   credor de ICMS dos meses seguintes (6.6), que podem estar na mão de outra
+   pessoa. Quem decide de verdade é `reabrir_competencia()` no banco (009);
+   aqui é só para o analista não escrever a justificativa antes de descobrir
+   que não pode. */
+const ACOES_ADMIN = ['usuarios', 'tributos', 'reabrir'];
 
 /* Navegações restritas. Chave = `state.nav`. */
 const NAV_ADMIN = ['usuarios', 'importar'];

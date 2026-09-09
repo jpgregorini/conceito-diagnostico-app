@@ -729,6 +729,19 @@
       "funcoesRemovidas": [],
       "onclickDelta": 0,
       "motivo": "O app foi entregue para tela de computador. No celular `.side{flex:0 0 290px}` dentro de `.app{display:flex}` deixava ~85px de conteúdo num aparelho de 375px. A barra lateral virou gaveta abaixo de 821px. Mudança de camada de apresentação: nenhuma regra de cálculo, nenhum acesso a dados e nenhuma constante de domínio foi tocada, e acima do breakpoint o layout de computador é idêntico. Os três cliques novos entram por `data-act`, não por onclick — daí o delta zero."
+    },
+    "12": {
+      "titulo": "Feedback dos usuários",
+      "funcoesAdicionadas": [
+        {
+          "nome": "botaoFechamento",
+          "motivo": "12.2 — o botão da barra de fechamento deixou de ser um can() só: fechar continua com o analista, reabrir virou ato de admin. Ponto único para as duas barras (Simples e Lucro Real/Presumido) não divergirem"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": -1,
+      "onclickMotivo": "12.2 — as duas barras de fechamento tinham cada uma o seu onclick inline com o mesmo ternário. As duas passam por `botaoFechamento`, que gera o atributo uma vez só: -2 na origem, +1 no helper.",
+      "motivo": "Alterações pedidas pelo escritório depois da fase 08. Reabrir competência vira atribuição de administrador; fechar continua sendo rotina de analista. A regra que vale é a do banco (sql/009 + sql/010); o que muda aqui é o que a tela mostra e a mensagem que o analista recebe."
     }
   }
 }
