@@ -736,12 +736,49 @@
         {
           "nome": "botaoFechamento",
           "motivo": "12.2 — o botão da barra de fechamento deixou de ser um can() só: fechar continua com o analista, reabrir virou ato de admin. Ponto único para as duas barras (Simples e Lucro Real/Presumido) não divergirem"
+        },
+        {
+          "nome": "ErroCNPJ",
+          "motivo": "12.1 — erro nomeado da consulta de CNPJ, para a tela distinguir do resto"
+        },
+        {
+          "nome": "soDigitos",
+          "motivo": "12.1 — normaliza o CNPJ digitado antes de qualquer decisão"
+        },
+        {
+          "nome": "cnpjDvOk",
+          "motivo": "12.1 — dígito verificador (módulo 11). Um dígito trocado deixa de virar requisição contra um serviço com cota de poucas consultas por minuto"
+        },
+        {
+          "nome": "textoLimitado",
+          "motivo": "12.1 (débito 2.1) — corta texto de terceiro antes de virar campo de cadastro"
+        },
+        {
+          "nome": "validarDadosCNPJ",
+          "motivo": "12.1 (débito 2.1) — recusa resposta sem razão social ou com CNPJ diferente do consultado, antes de encostar no cadastro"
+        },
+        {
+          "nome": "clonarDados",
+          "motivo": "12.1 — o cache devolve cópia; a tela edita o objeto em cima e contaminaria a próxima consulta"
+        },
+        {
+          "nome": "erroDeStatus",
+          "motivo": "12.1 (débito 2.2) — mensagem por código HTTP. 429 vira 'limite de consultas', não 'rede do escritório bloqueando'"
+        },
+        {
+          "nome": "limparCacheCNPJ",
+          "motivo": "12.1 — esvazia o cache de 24h; usado pelo teste"
         }
       ],
-      "funcoesRemovidas": [],
+      "funcoesRemovidas": [
+        {
+          "nome": "mapReceitaWS",
+          "motivo": "12.1 — o fallback para a ReceitaWS nunca rodou no navegador. Medido em 09/09/2026: a resposta não traz `access-control-allow-origin` para a origem do app, então o CORS a derruba antes do `if (r.ok)`. O `catch {}` vazio escondia isso e transformava um 429 da BrasilAPI na frase 'sem internet ou rede do escritório bloqueando'. Código que não roda não é redundância — é a ilusão dela"
+        }
+      ],
       "onclickDelta": -1,
       "onclickMotivo": "12.2 — as duas barras de fechamento tinham cada uma o seu onclick inline com o mesmo ternário. As duas passam por `botaoFechamento`, que gera o atributo uma vez só: -2 na origem, +1 no helper.",
-      "motivo": "Alterações pedidas pelo escritório depois da fase 08. Reabrir competência vira atribuição de administrador; fechar continua sendo rotina de analista. A regra que vale é a do banco (sql/009 + sql/010); o que muda aqui é o que a tela mostra e a mensagem que o analista recebe."
+      "motivo": "Duas mudanças pedidas pelo escritório depois da fase 08. (1) A consulta de CNPJ sai do app.js para src/data/cnpj.js e ganha validação de dígito, timeout, cache de 24h e mensagem por código de erro — são os débitos 2.1 e 2.2 de docs/10-debitos-conhecidos.md. (2) Reabrir competência vira atribuição de administrador; fechar continua sendo rotina de analista. A regra que vale é a do banco (sql/009_reabertura_admin.sql); o que muda aqui é o que a tela mostra e a mensagem que o analista recebe."
     }
   }
 }

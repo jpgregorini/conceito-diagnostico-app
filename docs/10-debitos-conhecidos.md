@@ -104,21 +104,43 @@ Escolhemos o primeiro por ser o único que não inventa história. Os outros doi
 
 ## 2. Segurança e privacidade
 
-### 2.1 — Consulta de CNPJ contradiz o que a tela diz
+### 2.1 — Consulta de CNPJ contradiz o que a tela diz `[CORRIGIDO em 09/09/2026]`
 
-A tela de importação de PDF informa que "tudo roda no navegador, nada é enviado à internet". Verdade para os PDFs. **Não é verdade para a consulta de CNPJ**: o número consultado é enviado para dois serviços de terceiros (BrasilAPI e ReceitaWS).
+A tela de importação de PDF informava que "tudo roda no navegador, nada é enviado à internet". Verdade para os PDFs. **Não era verdade para a consulta de CNPJ**: o número consultado é enviado para um serviço de terceiro.
 
-Além disso, a resposta desses serviços é gravada no cadastro **sem nenhuma validação**, e um deles pode inclusive alterar o status "ativo" da empresa no sistema do escritório.
+Além disso, a resposta era gravada no cadastro **sem nenhuma validação**, e podia alterar o status "ativo" da empresa no sistema do escritório.
 
-**Recomendação.** Corrigir o texto da tela e validar a resposta antes de gravar. Custo: 3-4h.
+**O que foi feito.**
 
-### 2.2 — Consulta de CNPJ com vários usuários
+- O texto da tela passou a distinguir as duas coisas: o PDF é lido no navegador e não sai; a consulta por CNPJ é a exceção, e a tela diz isso onde a consulta acontece.
+- A resposta é conferida antes de encostar no cadastro: sem razão social, é recusada; com CNPJ diferente do consultado, é recusada (era o caminho para reescrever a ficha da empresa errada).
+- Todo texto vindo de fora é cortado antes de virar campo (200 caracteres, 400 no endereço, 50 sócios).
+- **`ativo` deixou de ser decidido por texto livre de terceiro.** Só muda quando a situação cadastral é uma das cinco que a Receita realmente usa (ATIVA, BAIXADA, SUSPENSA, INAPTA, NULA). Qualquer outra coisa não mexe no campo.
 
-As APIs gratuitas de CNPJ aplicam limite de requisições por origem. Com 15 pessoas atrás do mesmo IP do escritório, é esperado que as consultas comecem a falhar em horário de pico.
+Onde: `src/data/cnpj.js`, `test/unit/cnpj.test.js`.
 
-Agravante: quando isso acontecer, a mensagem exibida será *"sem internet ou rede do escritório bloqueando"* — que aponta para o problema errado e vai gerar chamado.
+### 2.2 — Consulta de CNPJ com vários usuários `[MEDIDO e CORRIGIDO EM PARTE em 09/09/2026]`
 
-**Recomendação.** Cache de consultas já feitas, tempo limite e mensagem específica para limite excedido. Custo: 3-4h.
+**O que a medição mostrou.** Os dois serviços foram consultados direto, em 09/09/2026:
+
+| Serviço | Resposta | CORS para a origem do app | Limite |
+|---|---|---|---|
+| brasilapi.com.br | HTTP 200, 70-120 ms | `access-control-allow-origin: *` | não publicado no cabeçalho |
+| receitaws.com.br | HTTP 200 | **nenhum** | `x-ratelimit-limit: 3` por minuto |
+
+A segunda linha é o achado. A ReceitaWS estava no código como "fallback", mas **o navegador nunca leu uma resposta dela**: sem cabeçalho CORS, a resposta é derrubada antes de o código chegar a olhar. Um `catch {}` vazio escondia esse erro. O resultado prático é que o app tinha **um provedor só**, e qualquer falha dele terminava na frase *"sem internet ou rede do escritório bloqueando o serviço"* — que manda abrir chamado com o TI para um problema que não é de rede.
+
+**O que foi feito.**
+
+- **O fallback morto saiu.** Código que não roda não é redundância; é a ilusão dela, e era ela que produzia a mensagem errada.
+- **Cada falha diz a verdade.** HTTP 429 vira "limite de consultas atingido, espere um minuto"; 5xx vira "a base de consulta está fora do ar, não é o seu computador"; falha de rede é o único caso que menciona internet ou firewall.
+- **Tempo limite de 12 segundos.** Antes, uma requisição pendurada deixava a tela em "⏳ Consultando..." para sempre — indistinguível de travado.
+- **Cache de 24 horas** por CNPJ, e o botão trava durante a consulta. Os dois cortam repetição: quem acha que travou e clica de novo estava gastando cota a cada clique.
+- **Dígito verificador conferido antes de sair.** Um dígito trocado deixa de virar requisição, 404 e "não encontrado na base da Receita" — que sugeria que a empresa não existe.
+
+**O que NÃO foi resolvido — e continua orçado.** O limite é por **origem**, e o escritório sai por um IP só. Se 15 pessoas consultarem no mesmo minuto, o serviço responde 429 e nenhum cache de navegador conserta isso: o cache poupa a repetição de um mesmo usuário, não o pico coletivo. A tela agora explica o que aconteceu em vez de culpar a rede, mas a consulta falha.
+
+**Recomendação para o pico coletivo.** Um cache do lado do servidor — a Edge Function já existe — de modo que um CNPJ já consultado por alguém do escritório não gaste cota de novo. **Custo: 4-6h.** Alternativa sem código: contratar plano pago de um dos serviços, que eleva o limite por origem.
 
 ### 2.7 — Usuário desativado escapa da checagem de papel em 4 funções `[achado em 09/09/2026]`
 
@@ -272,8 +294,8 @@ O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe 
 |---|---|---|
 | 1.1 Painel Anual não fecha a conta | Alto | 2-3h |
 | 3.3 Parsers sem teste de regressão | Alto | 8-12h |
-| 2.1 Consulta de CNPJ sem validação | Médio | 3-4h |
-| 2.2 Limite de consulta com 15 usuários | Médio | 3-4h |
+| ~~2.1 Consulta de CNPJ sem validação~~ | — | **corrigido em 09/09/2026** |
+| 2.2 Limite de consulta com 15 usuários — pico coletivo (cache no servidor) | Médio | 4-6h |
 | 1.2 Conversão de valor de planilha | Médio | 3-4h |
 | 1.4 RBT12 não confere o DAS | Médio | 4-6h |
 | 2.7 Usuário desativado escapa em 4 funções | Médio | 2-3h |

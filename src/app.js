@@ -1425,9 +1425,9 @@ function viewCadastro(){
     <div class="sechead">CNPJ & atualização pela Receita Federal</div>
     <div class="cnpjrow" style="max-width:560px">
       <input id="cnpjLookup" data-c="cnpj" value="${esc(e.cnpj)}" placeholder="00.000.000/0000-00" onkeydown="if(event.key==='Enter'){event.preventDefault();doBuscarCNPJ();}">
-      <button class="btn" type="button" onclick="doBuscarCNPJ()">🔎 Atualizar pela Receita</button>
+      <button class="btn" type="button" id="cnpjBtn" onclick="doBuscarCNPJ()">🔎 Atualizar pela Receita</button>
     </div>
-    <div id="cnpjStatus" style="margin-top:8px;font-size:12px;color:#64748b">Consulta a <b>BrasilAPI</b> (base da Receita) e preenche razão social, CNAE, natureza jurídica, abertura, <b>endereço completo</b>, capital social e sócios. Requer internet.</div>
+    <div id="cnpjStatus" style="margin-top:8px;font-size:12px;color:#64748b">Consulta a <b>BrasilAPI</b> (base da Receita) e preenche razão social, CNAE, natureza jurídica, abertura, <b>endereço completo</b>, capital social e sócios. <b>O número consultado sai do escritório</b> — é um serviço gratuito de terceiro, com limite de consultas por minuto. Nada é gravado sem você clicar em Salvar.</div>
   </div></div>
   ${isDemais(e)?`<div class="card"><div class="head"><h3>Implantação — Saldo credor de ICMS</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
     <div class="hint">Informe o <b>saldo credor de ICMS acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
@@ -1462,44 +1462,37 @@ async function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selec
   if(!await persistirEmpresa(e)) return;
   dirty=false; setTop(e); renderEmpList(); toast('Cadastro salvo ✓','ok'); }
 
-/* ============================ CONSULTA CNPJ (BrasilAPI · ReceitaWS) ============================ */
-function fmtCnpj14(d){ d=String(d||'').replace(/\D/g,'').padStart(14,'0'); return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'); }
-function isoToBr(s){ if(!s)return ''; const m=String(s).match(/^(\d{4})-(\d{2})-(\d{2})/); return m?`${m[3]}/${m[2]}/${m[1]}`:s; }
-function fmtCep(c){ c=String(c||'').replace(/\D/g,''); return c.length===8?c.replace(/^(\d{5})(\d{3})$/,'$1-$2'):c; }
-function montaEndereco(p){ return [ [p.tipo,p.logradouro].filter(Boolean).join(' '), p.numero?(', '+p.numero):'', p.complemento?(' '+p.complemento):'', p.bairro?(' - '+p.bairro):'', (p.municipio||p.uf)?(', '+[p.municipio,p.uf].filter(Boolean).join('/')):'', p.cep?(' - CEP '+fmtCep(p.cep)):'' ].join('').replace(/\s+/g,' ').trim().replace(/^,\s*/,''); }
-function mapBrasilAPI(j){
-  return { razaoSocial:j.razao_social||'', cnpj:fmtCnpj14(j.cnpj),
-    cnae:(j.cnae_fiscal?String(j.cnae_fiscal):'')+(j.cnae_fiscal_descricao?(' - '+j.cnae_fiscal_descricao):''),
-    ramo:j.cnae_fiscal_descricao||'', tipoJuridico:j.natureza_juridica||'', dataAbertura:isoToBr(j.data_inicio_atividade),
-    endereco:montaEndereco({tipo:j.descricao_tipo_de_logradouro,logradouro:j.logradouro,numero:j.numero,complemento:j.complemento,bairro:j.bairro,municipio:j.municipio,uf:j.uf,cep:j.cep}),
-    capitalSocial:j.capital_social!=null?('R$ '+Number(j.capital_social).toLocaleString('pt-BR',{minimumFractionDigits:2})):'',
-    regimeFiscal:j.opcao_pelo_mei?'MEI':(j.opcao_pelo_simples?'Simples Nacional':''),  // a Receita só informa MEI/Simples; Real×Presumido fica com o que estiver cadastrado
-    situacao:j.descricao_situacao_cadastral||'',
-    socios:(j.qsa||[]).map(s=>({nome:s.nome_socio||'',cpf:'',nascimento:'',cotasValor:'',cotasPct:'',endereco:s.qualificacao_socio||''})) };
+/* ============================ CONSULTA CNPJ ============================
+   A consulta em si mudou de casa: src/data/cnpj.js. Ela virou regra pura
+   (validação, timeout, cache, mensagem por código de erro) e ganhou teste —
+   test/unit/cnpj.test.js. O que fica aqui é só a costura com a tela.
+
+   O "fallback" para a ReceitaWS foi REMOVIDO, não esquecido: medido em
+   09/09/2026, ela não devolve `access-control-allow-origin` para a origem
+   do app, então o navegador nunca leu resposta dela. O `catch {}` vazio
+   escondia isso e transformava um 429 da BrasilAPI na frase "sem internet
+   ou rede do escritório bloqueando" — que mandava abrir chamado com o TI.
+   ====================================================================== */
+/* Débito 2.1 — o que a Receita responde não entra inteiro no cadastro.
+   `src/data/cnpj.js` já cortou tamanho e conferiu o CNPJ; aqui fica a
+   última regra, que é de NEGÓCIO: campo vazio não sobrescreve (o contador
+   pode ter preenchido à mão o que a Receita não sabe, como Lucro Real ×
+   Presumido), e `ativo` só muda quando a situação cadastral é uma das que
+   a Receita realmente usa — `null` quer dizer "não mexa". */
+function applyCNPJData(e,o){
+  ['razaoSocial','cnpj','cnae','ramo','tipoJuridico','dataAbertura','endereco','capitalSocial','regimeFiscal']
+    .forEach(k=>{ if(o[k])e[k]=o[k]; });
+  if(o.socios&&o.socios.length)e.socios=o.socios;
+  if(o.ativo===true||o.ativo===false)e.ativo=o.ativo;
 }
-function mapReceitaWS(j){
-  if(j.status==='ERROR')throw new Error(j.message||'CNPJ não encontrado');
-  const ap=(j.atividade_principal&&j.atividade_principal[0])||{};
-  return { razaoSocial:j.nome||'', cnpj:j.cnpj||'', cnae:[ap.code,ap.text].filter(Boolean).join(' - '),
-    ramo:ap.text||'', tipoJuridico:j.natureza_juridica||'', dataAbertura:j.abertura||'',
-    endereco:montaEndereco({logradouro:j.logradouro,numero:j.numero,complemento:j.complemento,bairro:j.bairro,municipio:j.municipio,uf:j.uf,cep:j.cep}),
-    capitalSocial:j.capital_social?('R$ '+j.capital_social):'',
-    regimeFiscal:(j.simei&&j.simei.optante)?'MEI':((j.simples&&j.simples.optante)?'Simples Nacional':''),  // Real×Presumido não vem da Receita — preserva o cadastro
-    situacao:j.situacao||'',
-    socios:(j.qsa||[]).map(s=>({nome:s.nome||'',cpf:'',nascimento:'',cotasValor:'',cotasPct:'',endereco:s.qual||''})) };
-}
-async function buscarCNPJ(raw){
-  const d=String(raw||'').replace(/\D/g,'');
-  if(d.length!==14) throw new Error('CNPJ inválido — informe os 14 dígitos.');
-  try{ const r=await fetch('https://brasilapi.com.br/api/cnpj/v1/'+d); if(r.ok) return mapBrasilAPI(await r.json()); if(r.status===404) throw new Error('CNPJ não encontrado na base da Receita.'); }catch(e){ if(/não encontrado/.test(e.message))throw e; }
-  try{ const r=await fetch('https://receitaws.com.br/v1/cnpj/'+d); if(r.ok) return mapReceitaWS(await r.json()); }catch(e){}
-  throw new Error('Não consegui consultar (sem internet ou rede do escritório bloqueando o serviço). Use PDF ou preencha manualmente.');
-}
-function applyCNPJData(e,o){ ['razaoSocial','cnpj','cnae','ramo','tipoJuridico','dataAbertura','endereco','capitalSocial','regimeFiscal'].forEach(k=>{ if(o[k])e[k]=o[k]; }); if(o.socios&&o.socios.length)e.socios=o.socios; if(o.situacao)e.ativo=/ATIVA/i.test(o.situacao); }
 async function doBuscarCNPJ(){
   const e0=getEmp(); if(!e0){ toast('Nenhuma empresa selecionada.','err'); return; }
   const inp=document.querySelector('#cnpjLookup'); const raw=inp?inp.value:''; const st=document.querySelector('#cnpjStatus');
-  if(st){ st.innerHTML='⏳ Consultando a Receita Federal...'; }
+  /* O botão trava enquanto a consulta roda. Sem isto, quem acha que travou
+     clica de novo — e cada clique gasta da cota que o débito 2.2 mede em
+     poucas consultas por minuto para o escritório inteiro. */
+  const btn=document.querySelector('#cnpjBtn'); if(btn)btn.disabled=true;
+  if(st){ st.innerHTML='⏳ Consultando a base da Receita...'; }
   collectCadInto();
   try{
     const o=await buscarCNPJ(raw);
@@ -1513,6 +1506,7 @@ async function doBuscarCNPJ(){
     markDirty(); setTop(e); renderEmpList(); render();
     toast('Dados da Receita preenchidos ✓ — confira e clique em Salvar','ok');
   }catch(err){ const s=document.querySelector('#cnpjStatus'); if(s)s.innerHTML='<span style="color:#dc2626">✕ '+esc(err.message)+'</span>'; toast('Falha na consulta do CNPJ.','err'); }
+  finally{ const b=document.querySelector('#cnpjBtn'); if(b)b.disabled=false; }
 }
 /* A dedup por CNPJ descarta a empresa em branco que o "Nova empresa" acabou
    de criar. Ela JÁ EXISTE no servidor — tirar só do array local a faria
@@ -1980,7 +1974,7 @@ function exportCSV(){ const e=getEmp(); if(!e){ toast('Selecione uma empresa ant
 let pdfCandidates=[]; let lastRaw='';
 const PDF_TARGETS=[['','— ignorar —'],['receitas','Receita do mês'],...CUSTOS,...COMPOSICAO,['aliquotaSimplesInf','Alíquota informada (%)'],['estadoCompra','Estado de compra']];
 function viewPDF(){
-  return `<div class="hint">Arraste um PDF (apuração do Simples/DAS, faturamento ou compras). A aplicação extrai o texto, detecta valores em R$ e sugere onde encaixar. Tudo roda no navegador — nada é enviado à internet.</div>
+  return `<div class="hint">Arraste um PDF (apuração do Simples/DAS, faturamento ou compras). A aplicação extrai o texto, detecta valores em R$ e sugere onde encaixar. O PDF é lido no navegador — o arquivo não é enviado a lugar nenhum. (A consulta por CNPJ, no cadastro, é a exceção: lá o número sai para um serviço de terceiro.)</div>
   <div class="rowsplit"><div class="field"><label>Ano</label><select onchange="state.ano=+this.value">${[...Array(8)].map((_,i)=>{const a=new Date().getFullYear()+1-i;return `<option ${a===state.ano?'selected':''}>${a}</option>`;}).join('')}</select></div><div class="field"><label>Mês destino</label><select onchange="state.mes=+this.value">${MESES.map((m,i)=>`<option value="${i}" ${i===state.mes?'selected':''}>${m}</option>`).join('')}</select></div></div>
   <div class="grid g2"><div>
     <div class="drop" id="drop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Vários arquivos = importação em lote (cada um vai para o seu mês).</div></div>
