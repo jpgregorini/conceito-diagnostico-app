@@ -47,6 +47,8 @@ const FONTES_APP = [
   // antes do repo. Tudo antes do app.js, pela mesma razão do bloco acima.
   'src/data/mapper.js',
   'src/data/icms.js',
+  // FASE 13 — regime da empresa e da aba. Não depende de nada; o app.js lê.
+  'src/data/regimes.js',
   // Consulta de CNPJ. Não depende de nada e nada depende dela além do
   // app.js, então a posição só precisa ser antes dele.
   'src/data/cnpj.js',

@@ -354,7 +354,7 @@ function renderEmpList(){ renderSideNav(); }
 const TABS=[{v:'painel',lab:'Painel do mês'},{v:'anual',lab:'Painel anual'},{v:'lancamento',lab:'Lançamento'},{v:'historico',lab:'Histórico'},{v:'pdf',lab:'Importar PDF'},{v:'cadastro',lab:'Cadastro'}];
 const NAVDEF=[
   {t:'Cadastros', items:[{n:'cad-empresas',ic:'🏢',lab:'Empresas'}]},
-  {t:'Diagnósticos', items:[{n:'diag-simples',ic:'📊',lab:'Simples Nacional'},{n:'diag-demais',ic:'📈',lab:'Demais Regimes'}]},
+  {t:'Diagnósticos', items:[{n:'diag-simples',ic:'📊',lab:'Simples Nacional'},{n:'diag-presumido',ic:'📈',lab:'Lucro Presumido'},{n:'diag-real',ic:'🏛️',lab:'Lucro Real'}]},
   {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'},{n:'auditoria',ic:'🧾',lab:'Auditoria de Fechamento'}]},
 ];
 function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
@@ -388,7 +388,7 @@ function navGrupos(){
 function renderSideNav(){ const el=$('#navmenu'); if(!el)return; el.innerHTML=navGrupos().map(g=>{ const open=state.navOpen[g.t]!==false; return `<div class="navgroup"><div class="navtitle" onclick="toggleNavGroup('${g.t}')"><span class="caret">${open?'▾':'▸'}</span> ${g.t}</div>${open?g.items.map(it=>`<button class="navitem ${state.nav===it.n?'active':''}" onclick="goNav('${it.n}')"><span class="ic">${it.ic}</span>${it.lab}</button>`).join(''):''}</div>`; }).join(''); }
 function goNav(n){ comAvisoDeSaida(()=>{ fecharNav(); state.nav=n; state.empId=null; state.diagBusca=''; renderSideNav(); renderTop(); render(); }); }
 async function pdfText(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let t=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); t+=c.items.map(i=>i.str).join(' ')+'\n'; } return t; }
-function regimeDaNav(){ return state.nav==='diag-demais'?'demais':'simples'; }
+function regimeDaNav(){ return regimeDaNavId(state.nav); }   // 13.A: 'simples' | 'presumido' | 'real'
 function abrirDiag(id){ comAvisoDeSaida(()=>{ state.empId=id; state.view='painel'; descartarRascunho(); renderTop(); render(); }); }
 function abrirCadastro(id){ comAvisoDeSaida(()=>{ state.empId=id; descartarRascunho(); renderTop(); render(); }); }
 function voltarLista(){ comAvisoDeSaida(()=>{ state.empId=null; descartarRascunho(); renderTop(); render(); }); }
@@ -400,13 +400,13 @@ function renderTop(){
     $('#tbTitle').textContent=e.razaoSocial||'(sem nome)';
     $('#tbSub').textContent=(e.codigo?('Cód. '+e.codigo+' · '):'')+(e.cnpj||'sem CNPJ')+(e.regimeFiscal?' · '+e.regimeFiscal:'');
     tabs.style.display='flex';
-    const dem=state.nav==='diag-demais';
-    if(dem && state.view==='historico') state.view='anual'; // Demais Regimes não tem aba Histórico (era igual ao Dashboard anual)
+    const dem=regimeDaNav()!=='simples';
+    if(dem && state.view==='historico') state.view='anual'; // Lucro Presumido/Real não têm aba Histórico (era igual ao Dashboard anual)
     const tabsView=dem?TABS.filter(t=>t.v!=='historico'):TABS;
     tabs.innerHTML=tabsView.map(t=>`<button class="tab ${state.view===t.v?'active':''}" onclick="setView('${t.v}')">${t.lab}</button>`).join('')+`<button class="tab" style="color:var(--muted)" onclick="voltarLista()">✕ Trocar empresa</button>`;
   }else{
     tabs.style.display='none';
-    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-demais':['Diagnósticos › Demais Regimes','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'auditoria':['Gestão › Auditoria de Fechamento','Quem fechou, quando, e por que reabriu'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema'],'importar':['Administração › Importar backup','Traz o histórico da versão local para o servidor']};
+    const map={'cad-empresas':['Cadastros › Empresas','Gerencie o cadastro das empresas'],'diag-simples':['Diagnósticos › Simples Nacional','Escolha uma empresa para analisar'],'diag-presumido':['Diagnósticos › Lucro Presumido','Escolha uma empresa para analisar'],'diag-real':['Diagnósticos › Lucro Real','Escolha uma empresa para analisar'],'gestao':['Gestão de Fechamento','Status de fechamento por empresa e competência'],'auditoria':['Gestão › Auditoria de Fechamento','Quem fechou, quando, e por que reabriu'],'usuarios':['Administração › Usuários','Quem tem acesso ao sistema'],'importar':['Administração › Importar backup','Traz o histórico da versão local para o servidor']};
     const m=map[state.nav]||['Diagnóstico Conceito',''];
     $('#tbTitle').textContent=m[0]; $('#tbSub').textContent=m[1];
   }
@@ -438,7 +438,7 @@ function render(){
     if(!state.empId){ c.innerHTML=viewDiagHome(); return; }
     const mapS={painel:viewPainel,anual:viewAnual,lancamento:viewLancamento,historico:viewHistorico,pdf:viewPDF,cadastro:viewCadastro};
     const mapD={painel:viewDemaisPainel,anual:viewDemaisHistorico,lancamento:viewDemaisLancamento,historico:viewDemaisHistorico,pdf:viewPDF,cadastro:viewCadastro};
-    const map=(state.nav==='diag-demais')?mapD:mapS;
+    const map=(regimeDaNav()!=='simples')?mapD:mapS;
     const fn=map[state.view]||map.painel;
     c.innerHTML=fn(); if(state.view==='pdf')initDrop(); if(state.view==='cadastro')initCadPdf(); return;
   }
@@ -496,10 +496,10 @@ function viewEmpresas(){
 function setDiagBusca(v){ state.diagBusca=v; const box=document.getElementById('diagList'); if(box)box.innerHTML=diagListHTML(); }
 function diagListHTML(){
   const reg=regimeDaNav(); const q=(state.diagBusca||'').toLowerCase();
-  const list=db.empresas.filter(e=> reg==='simples' ? (e.regimeFiscal==='Simples Nacional'||!e.regimeFiscal) : (e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional') ).filter(e=>e.razaoSocial)
+  const list=db.empresas.filter(e=> regimeDaEmpresa(e)===reg ).filter(e=>e.razaoSocial)
     .filter(e=>!q || (e.razaoSocial||'').toLowerCase().includes(q) || (e.cnpj||'').includes(q) || String(e.codigo||'').toLowerCase().includes(q))
     .sort((a,b)=>String(a.codigo||'zzz').localeCompare(String(b.codigo||'zzz'),'pt',{numeric:true}));
-  if(!list.length)return `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:24px">${db.empresas.length?'Nenhuma empresa encontrada para "'+esc(state.diagBusca)+'".':('Nenhuma empresa '+(reg==='simples'?'no Simples Nacional':'em demais regimes')+'. Cadastre em Cadastros › Empresas.')}</td></tr>`;
+  if(!list.length)return `<tr><td colspan="4" style="text-align:center;color:#94a3b8;padding:24px">${db.empresas.length?'Nenhuma empresa encontrada para "'+esc(state.diagBusca)+'".':('Nenhuma empresa no '+REGIME_NOME[reg]+'. Cadastre em Cadastros › Empresas.')}</td></tr>`;
   return list.map(e=>`<tr class="clik" data-act="abrirDiag" data-id="${esc(e.id)}">
     <td style="font-weight:700">${esc(e.codigo||'—')}</td>
     <td style="text-align:left">${esc(e.razaoSocial)}</td>
@@ -509,7 +509,7 @@ function diagListHTML(){
 }
 function viewDiagHome(){
   const reg=regimeDaNav();
-  return `<div class="card"><div class="head"><h3>${reg==='simples'?'Simples Nacional':'Demais Regimes'} — selecione a empresa</h3></div><div class="body">
+  return `<div class="card"><div class="head"><h3>${REGIME_NOME[reg]} — selecione a empresa</h3></div><div class="body">
     <div class="field" style="max-width:420px;margin-bottom:14px"><label>Filtrar empresa (nome, CNPJ ou código)</label><div class="search-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input value="${esc(state.diagBusca)}" oninput="setDiagBusca(this.value)" placeholder="Buscar empresa..." autofocus></div></div>
     <div class="scroll"><table class="tbl"><thead><tr><th>Código</th><th>Empresa</th><th>CNPJ</th><th>Responsável</th></tr></thead><tbody id="diagList">${diagListHTML()}</tbody></table></div>
   </div></div>`;
@@ -1111,7 +1111,9 @@ function viewGestao(){
     </tr>`).join(''):`<tr><td colspan="8" style="text-align:center;color:#94a3b8;padding:24px">Nenhuma empresa neste filtro.</td></tr>`}
   </tbody></table></div>`;
 }
-function isDemais(e){ return e.regimeFiscal && e.regimeFiscal!=='Simples Nacional' && e.regimeFiscal!=='MEI'; }
+function isDemais(e){ return regimeDaEmpresa(e)!=='simples'; }   // 13.A: Lucro Presumido OU Lucro Real — mesma regra de sempre, agora num lugar só
+function isPresumido(e){ return regimeDaEmpresa(e)==='presumido'; }
+function isReal(e){ return regimeDaEmpresa(e)==='real'; }
 function dreLinha(lab,val,cls,bold){ return `<tr class="${cls||''}"><td class="lbl ${bold?'b':''}">${lab}</td><td class="val ${cls||bold?'b':''}">${val}</td></tr>`; }
 function dreWM(){ // marca d'água: logo com gradiente azul VIVO (uniforme, sem clip) — logo inteira + nome visíveis
   const P="M44,10 L10,58 L44,106 L44,86 L30,58 L44,30 Z M44,10 L110,10 L123,30 L44,30 Z M46,46 L134,46 L142,58 L134,70 L46,70 Z M44,86 L123,86 L110,106 L44,106 Z";
@@ -1535,7 +1537,7 @@ async function abrirNovaCadastro(prep){
 function newEmpresa(){ abrirNovaCadastro(); toast('Nova empresa — preencha o cadastro (código e responsável inclusos).'); }
 function newEmpresaPDF(){ abrirNovaCadastro(()=>{ const i=$('#cadPdfFile'); if(i)i.click(); }); toast('Selecione o PDF (PGDAS-D, Relatório Domínio ou Cartão CNPJ).'); }
 function newEmpresaCNPJ(){ abrirNovaCadastro(()=>{ const i=document.querySelector('#cnpjLookup'); if(i)i.focus(); }); toast('Digite o CNPJ e clique em Atualizar pela Receita.'); }
-function irParaDiag(id, ano, mes){ const e=db.empresas.find(x=>x.id===id); if(!e)return; closePopup(); if(ano!=null)state.ano=+ano; if(mes!=null)state.mes=+mes; state.nav=(e.regimeFiscal&&e.regimeFiscal!=='Simples Nacional')?'diag-demais':'diag-simples'; renderSideNav(); abrirDiag(id); }
+function irParaDiag(id, ano, mes){ const e=db.empresas.find(x=>x.id===id); if(!e)return; closePopup(); if(ano!=null)state.ano=+ano; if(mes!=null)state.mes=+mes; state.nav=navDoRegime(regimeDaEmpresa(e)); renderSideNav(); abrirDiag(id); }
 /* 5.5 (A5): excluir passou a ser uma marcação no servidor, não um filtro no
    array local. Era o filtro local que fazia a empresa RESSUSCITAR no
    próximo carregamento — o sync era upsert-only e nunca soube da exclusão.
@@ -1822,7 +1824,10 @@ function applyDocCadastro(e,o){
   if(o.cnpj && !e.cnpj)e.cnpj=o.cnpj;
   if(o.codigo && !e.codigo)e.codigo=o.codigo;
   if(o.dataAbertura && !e.dataAbertura)e.dataAbertura=o.dataAbertura;
-  if(o.tipo!=='comparativo' && o.tipo!=='folha')e.regimeFiscal='Simples Nacional';
+  // 13.A: só documento EXCLUSIVO do Simples define o regime. Antes, qualquer
+  // tipo fora comparativo/folha — inclusive o EFD PIS/COFINS, que é de Lucro
+  // Real/Presumido — trocava a empresa para Simples e ela sumia da própria aba.
+  if(o.tipo==='pgdasd' || o.tipo==='dominio')e.regimeFiscal='Simples Nacional';
   if(!e.endereco && (o.municipio||o.uf))e.endereco=[o.municipio,o.uf].filter(Boolean).join(' / ');
 }
 function applyDocMes(e,o){

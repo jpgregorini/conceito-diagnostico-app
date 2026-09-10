@@ -779,6 +779,35 @@
       "onclickDelta": -1,
       "onclickMotivo": "12.2 — as duas barras de fechamento tinham cada uma o seu onclick inline com o mesmo ternário. As duas passam por `botaoFechamento`, que gera o atributo uma vez só: -2 na origem, +1 no helper.",
       "motivo": "Duas mudanças pedidas pelo escritório depois da fase 08. (1) A consulta de CNPJ sai do app.js para src/data/cnpj.js e ganha validação de dígito, timeout, cache de 24h e mensagem por código de erro — são os débitos 2.1 e 2.2 de docs/10-debitos-conhecidos.md. (2) Reabrir competência vira atribuição de administrador; fechar continua sendo rotina de analista. A regra que vale é a do banco (sql/009_reabertura_admin.sql); o que muda aqui é o que a tela mostra e a mensagem que o analista recebe."
+    },
+    "13": {
+      "titulo": "Lucro Presumido e Lucro Real",
+      "funcoesAdicionadas": [
+        {
+          "nome": "regimeDaEmpresa",
+          "motivo": "13.A — uma regra só para o regime da empresa. Eram três (isDemais, a lista do diagnóstico e irParaDiag) e o MEI caía na aba Demais mas era calculado como Simples"
+        },
+        {
+          "nome": "navDoRegime",
+          "motivo": "13.A — a aba de diagnóstico de cada regime (diag-simples, diag-presumido, diag-real)"
+        },
+        {
+          "nome": "regimeDaNavId",
+          "motivo": "13.A — o inverso: regime da aba aberta; substitui a comparação literal com diag-demais"
+        },
+        {
+          "nome": "isPresumido",
+          "motivo": "13.A — Lucro Presumido passa a ter tela e cálculo próprios"
+        },
+        {
+          "nome": "isReal",
+          "motivo": "13.A — Lucro Real passa a ter IPI e filiais"
+        }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "onclickMotivo": "",
+      "motivo": "Fase 13 — a aba Demais Regimes vira duas (Lucro Presumido e Lucro Real), com ICMS a recolher, IPI e filiais no Lucro Real e calculadora do Presumido. Regras confirmadas com o escritório em 10/09/2026; ver docs/13-lucro-presumido-e-real.md."
     }
   }
 }
