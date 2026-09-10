@@ -581,17 +581,19 @@ function drCalc(e,l){
   const creditoICMStotal=creditoICMSmes+creditoIcmsRemDevol+outrosCreditosICMS;    // crédito TOTAL de ICMS do mês
   const icmsDebitoTotal=icmsDebito+icmsDebitoRemessas+outrosDebitosICMS;           // débito TOTAL de ICMS do mês
   const icmsSaldoAnt=(l.icmsSaldoAnt!=null?Number(l.icmsSaldoAnt):Number(l.icmsSaldoInicial))||0;
-  const creditoICMS=icmsSaldoAnt+creditoICMStotal-icmsDebitoTotal;   // ICMS a transportar (saldo credor) = saldo ant. + créditos − débitos
+  const saldoICMS=icmsSaldoAnt+creditoICMStotal-icmsDebitoTotal;     // saldo ant. + créditos − débitos
+  const creditoICMS=saldoICMS>0?saldoICMS:0;                          // 13.B: ICMS a transportar nunca é negativo
+  const icmsRecolher=saldoICMS<0?-saldoICMS:0;                         // 13.B: o que falta é ICMS a recolher do mês
   const cbs=creditoPIS+creditoCOFINS;
   const aluguel=Number(l.aluguel)||0, distribuicaoLucros=Number(l.distribuicaoLucros)||0, outrasDespesas2=Number(l.outrasDespesas2)||0, outrasDespesas3=Number(l.outrasDespesas3)||0;
-  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base};
+  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,icmsRecolher,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base};
 }
 // Agrega mês OU trimestre (soma dos 3 meses)
 function drCalcComp(e,ano,comp){
   recalcSaldoICMS(e,ano);
   const months=compMonths(comp); const parts=months.map(m=>drCalc(e,drGetLanc(e,ano,m)));
   if(parts.length===1) return parts[0];
-  const keys=['receita','vendas','iss','icms','ipi','cofins','pis','csll','irpj','totalImpostos','folha','outras','aluguel','distribuicaoLucros','outrasDespesas2','outrasDespesas3','compras','totalDespesas','lucro','creditoICMSmes','creditoIcmsRemDevol','creditoICMStotal','outrosCreditosICMS','outrosDebitosICMS','icmsDebito','icmsDebitoRemessas','icmsDebitoTotal','creditoPIS','creditoCOFINS','creditoIPI','cbs','base'];
+  const keys=['receita','vendas','iss','icms','ipi','cofins','pis','csll','irpj','totalImpostos','folha','outras','aluguel','distribuicaoLucros','outrasDespesas2','outrasDespesas3','compras','totalDespesas','lucro','creditoICMSmes','creditoIcmsRemDevol','creditoICMStotal','outrosCreditosICMS','outrosDebitosICMS','icmsDebito','icmsDebitoRemessas','icmsDebitoTotal','icmsRecolher','creditoPIS','creditoCOFINS','creditoIPI','cbs','base'];
   const agg={carga:null}; keys.forEach(k=>agg[k]=parts.reduce((a,p)=>a+(p[k]||0),0));
   agg.icmsSaldoAnt=parts[0].icmsSaldoAnt||0;                       // saldo anterior = do 1º mês do período
   agg.creditoICMS=parts[parts.length-1].creditoICMS;              // ICMS a transportar = saldo do último mês (saldo credor, não soma)
@@ -680,14 +682,15 @@ function viewDemaisLancamento(){
     <div class="grid g4">
       ${[['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}
     </div>
-    <div class="sechead">Apuração de ICMS — saldo credor a transportar</div>
+    <div class="sechead">Apuração de ICMS — a recolher ou a transportar</div>
     <div class="grid g4">
       <div class="field"><label>SALDO CREDOR MÊS ANTERIOR</label><input id="drIcmsAnt" value="${fmtNum(apur.icmsSaldoAnt||0)}" readonly title="Vem do ICMS a transportar apurado no mês anterior (ou da implantação no Cadastro)"></div>
       <div class="field"><label>(+) CRÉDITOS DE ICMS DO MÊS</label><input id="drIcmsCred" value="${fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0))}" readonly></div>
       <div class="field"><label>(−) DÉBITO DE ICMS DO MÊS</label><input id="drIcmsDeb" value="${fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0))}" readonly></div>
       <div class="field"><label>= ICMS A TRANSPORTAR</label><input id="drIcmsTransp" value="${fmtNum(apur.icmsTransportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
+      <div class="field"><label>= ${isReal(e)?'ICMS A RECOLHER DO MÊS':'ICMS A RECOLHER'}</label><input id="drIcmsRecolher" value="${fmtNum(apur.icmsRecolher||0)}" readonly style="font-weight:800;color:var(--red)"></div>
     </div>
-    <div class="hint" style="margin-top:10px">ICMS a transportar = <b>saldo credor do mês anterior + créditos de ICMS do mês − débito de ICMS do mês</b>. O saldo anterior é puxado automaticamente do mês anterior (ou da <b>implantação</b>, no Cadastro da empresa).<br>CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
+    <div class="hint" style="margin-top:10px">Resultado = <b>saldo credor do mês anterior + créditos de ICMS do mês − débito de ICMS do mês</b>. Positivo: <b>ICMS a transportar</b>. Negativo: <b>ICMS a recolher</b> — e o mês seguinte começa sem saldo. O saldo anterior é puxado automaticamente do mês anterior (ou da <b>implantação</b>, no Cadastro da empresa).<br>CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
   </div></div>
   <div class="card"><div class="head"><h3>Folha & Despesas</h3></div><div class="body"><div class="grid g4">
     ${[['fopag','FOPAG'],['fgts','FGTS'],['proLabore','PRÓ-LABORE'],['inssPatronal','INSS PATRONAL'],['aluguel','ALUGUEL'],['distribuicaoLucros','DISTRIBUIÇÃO/CUSTO DE VIDA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${ro}></div>`).join('')}
@@ -746,7 +749,8 @@ function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.
   const ant=$('#drIcmsAnt'); if(ant)ant.value=fmtNum(apur.icmsSaldoAnt||0);
   const cr=$('#drIcmsCred'); if(cr)cr.value=fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0));
   const de=$('#drIcmsDeb'); if(de)de.value=fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0));
-  const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(apur.icmsTransportar||0); }
+  const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(apur.icmsTransportar||0);
+  const rc=$('#drIcmsRecolher'); if(rc)rc.value=fmtNum(apur.icmsRecolher||0); }
 /* Único ponto em que o rascunho vira dado em memória. Continua sendo passo
    separado da GRAVAÇÃO: quem grava é `drSalvar`. */
 function drCollect(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes);
@@ -774,6 +778,9 @@ function viewDemaisPainel(){
 }
 function viewDemaisHistorico(){
   const e=getEmp(); const anos=collectAnos(e);
+  // 13.B — Lucro Real nomeia o bloco pela matriz (as filiais vêm logo abaixo, no bloco E)
+  const tituloICMS=isReal(e)?('APURAÇÃO DE ICMS - MATRIZ'+(normCnpj(e.cnpj)?' - '+esc(fmtCnpj14(normCnpj(e.cnpj))):'')):'APURAÇÃO DE ICMS';
+  const rotuloRecolher=isReal(e)?'ICMS A RECOLHER DO MÊS':'ICMS A RECOLHER';
   recalcSaldoICMS(e,state.ano);
   const rows=[...Array(12)].map((_,m)=>drCalc(e,drGetLanc(e,state.ano,m)));
   const GRP='__grp';
@@ -783,16 +790,16 @@ function viewDemaisHistorico(){
     ['totalImpostos','TOTAL IMPOSTOS'],
     ['folha','FOLHA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3'],
     ['totalDespesas','TOTAL DESPESAS'],['lucro','LUCRO/PREJUÍZO'],
-    [GRP,'APURAÇÃO DE ICMS'],
+    [GRP,tituloICMS],
     ['icmsSaldoAnt','SALDO CREDOR MÊS ANTERIOR'],
-    ['creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['icmsDebitoTotal','(−) DÉBITO DE ICMS DO MÊS'],['creditoICMS','ICMS A TRANSPORTAR'],
+    ['creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['outrosCreditosICMS','OUTROS CRÉDITOS DE ICMS'],['icmsDebitoTotal','(−) DÉBITO DE ICMS DO MÊS'],['icmsRecolher',rotuloRecolher],['creditoICMS','ICMS A TRANSPORTAR'],
     [GRP,'CRÉDITOS PIS / COFINS'],
     ['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],
     ['cbs','CBS A TRANSPORTAR'],
   ];
   const totais=new Set(['totalImpostos','totalDespesas','lucro']);
   const saldo=new Set(['creditoICMS','icmsSaldoAnt']);   // saldo credor corrente: TOTAL = dezembro (não soma)
-  const cell=(k,m)=>{ if(k==='creditoICMS' && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
+  const cell=(k,m)=>{ if((k==='creditoICMS'||k==='icmsRecolher') && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
   const tot=k=>{ if(k==='creditoICMS')return rows[11].temApurICMS?fmtNum(rows[11].creditoICMS||0):'—'; if(saldo.has(k))return fmtNum(rows[11][k]||0); let s=0; for(let m=0;m<12;m++)s+=rows[m][k]||0; return fmtNum(s); };
   return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
     <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Painel anual — ${state.ano}</div></div>
@@ -1516,7 +1523,7 @@ async function doBuscarCNPJ(){
 function semLancamentoReal(e){
   return Object.values((e&&e.lancamentos)||{}).every(l=>
     Object.keys(l||{}).every(k=>
-      k==='icmsSaldoAnt'||k==='icmsTransportar'||k==='temApurICMS'||k==='_id'||k==='_versao'||
+      k==='icmsSaldoAnt'||k==='icmsTransportar'||k==='icmsRecolher'||k==='temApurICMS'||k==='_id'||k==='_versao'||
       l[k]===0||l[k]===''||l[k]==null||(Array.isArray(l[k])&&!l[k].length)));
 }
 async function descartarEmpresaEmBranco(e){

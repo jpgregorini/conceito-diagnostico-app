@@ -162,7 +162,7 @@ function rowToEmpresa(row) {
 /* Campos DERIVADOS da apuração de ICMS. Não são dado de entrada: são saída
    de `apurarICMSAno` (5.8) e são recalculados a cada carga. Persistir isso
    é o que fazia o app gravar durante o render. */
-const DERIVADOS_LANCAMENTO = ['icmsSaldoAnt', 'icmsTransportar', 'temApurICMS'];
+const DERIVADOS_LANCAMENTO = ['icmsSaldoAnt', 'icmsTransportar', 'icmsRecolher', 'temApurICMS'];
 
 /* Metadados que o repo pendura no objeto em memória. São COLUNA, não
    conteúdo: `_id` é a chave primária, `_versao` é o carimbo de

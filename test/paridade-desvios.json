@@ -802,6 +802,18 @@
         {
           "nome": "isReal",
           "motivo": "13.A — Lucro Real passa a ter IPI e filiais"
+        },
+        {
+          "nome": "apurarSaldoAno",
+          "motivo": "13.B — motor genérico da cadeia de saldo credor (regras 1-4 da fase 05) com a regra nova: negativo vira a recolher e não é arrastado. Serve ao ICMS da matriz, ao ICMS de cada filial e ao IPI"
+        },
+        {
+          "nome": "apurarSaldoEmpresa",
+          "motivo": "13.B — encadeamento entre anos consecutivos, que morava em apurarICMSEmpresa, agora para qualquer leitor"
+        },
+        {
+          "nome": "formatoICMS",
+          "motivo": "13.B — traduz a saída do motor para os nomes que as telas do ICMS já leem (icmsSaldoAnt, icmsTransportar, icmsRecolher, temApurICMS)"
         }
       ],
       "funcoesRemovidas": [],

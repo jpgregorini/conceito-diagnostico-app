@@ -46,6 +46,8 @@ const FONTES_APP = [
   // FASE 05 — mapper antes de icms (usa compChave/compDeChave) e os dois
   // antes do repo. Tudo antes do app.js, pela mesma razão do bloco acima.
   'src/data/mapper.js',
+  // FASE 13 — motor de saldo credor. Usa compChave (mapper); icms.js delega a ele.
+  'src/data/apuracao.js',
   'src/data/icms.js',
   // FASE 13 — regime da empresa e da aba. Não depende de nada; o app.js lê.
   'src/data/regimes.js',

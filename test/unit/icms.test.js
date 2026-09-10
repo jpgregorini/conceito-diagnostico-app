@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { carregar } from '../helpers/carregar.mjs';
 
-const m = carregar(['src/data/mapper.js', 'src/data/icms.js']);
+const m = carregar(['src/data/mapper.js', 'src/data/apuracao.js', 'src/data/icms.js']);
 
 /* ---------- oráculo: a versão que estava em produção ---------- */
 
@@ -23,7 +23,12 @@ const drGetLanc = (e, a, mm) => {
   return e.lancamentos[k];
 };
 
-function recalcSaldoICMS_legado(e, ano) {
+/* FASE 13 · bloco B — o oráculo continua verbatim, com UMA chave a mais:
+   `regra13`. Ligada, ela aplica a regra nova do escritório (resultado
+   negativo vira ICMS a recolher e não é arrastado). É a única linha que muda,
+   e a regressão roda com a chave nas duas posições: sem saldo negativo o
+   número é o de sempre; com saldo negativo é o de sempre + a regra nova. */
+function recalcSaldoICMS_legado(e, ano, regra13) {
   if (!e || !e.lancamentos) return;
   for (let mm = 0; mm < 12; mm++) {
     const l = drGetLanc(e, ano, mm);
@@ -50,7 +55,7 @@ function recalcSaldoICMS_legado(e, ano) {
       (Number(l.icmsDebitoRemessas) || 0) +
       (Number(l.outrosDebitosICMS) || 0);
     l.icmsSaldoAnt = ant;
-    l.icmsTransportar = ant + cm - db;
+    l.icmsTransportar = regra13 ? Math.max(0, ant + cm - db) : ant + cm - db;
     l.temApurICMS = isImp || cm > 0 || db > 0;
   }
 }
@@ -69,7 +74,7 @@ function rnd(semente) {
   };
 }
 
-function baseGerada(semente, anos) {
+function baseGerada(semente, anos, semNegativo) {
   const r = rnd(semente);
   const e = { lancamentos: {} };
   for (const ano of anos) {
@@ -82,6 +87,17 @@ function baseGerada(semente, anos) {
       if (r() < 0.8) l.icmsDebito = Math.round(r() * 120000) / 100;
       if (r() < 0.3) l.icmsDebitoRemessas = Math.round(r() * 8000) / 100;
       if (r() < 0.15) l.outrosDebitosICMS = Math.round(r() * 4000) / 100;
+      /* Base "como a de produção em 10/09/2026": nenhum mês com débito maior
+         que crédito, logo nenhum saldo negativo em lugar nenhum da cadeia. */
+      if (semNegativo) {
+        const cred = (l.creditoICMSmes || 0) + (l.creditoIcmsRemDevol || 0) + (l.outrosCreditosICMS || 0);
+        const deb = (l.icmsDebito || 0) + (l.icmsDebitoRemessas || 0) + (l.outrosDebitosICMS || 0);
+        if (deb > cred) {
+          delete l.icmsDebito;
+          delete l.icmsDebitoRemessas;
+          delete l.outrosDebitosICMS;
+        }
+      }
       if (r() < 0.5) l.fechamento = fechado();
       e.lancamentos[keyMes(ano, mes)] = l;
     }
@@ -95,9 +111,9 @@ function baseGerada(semente, anos) {
 
 /* Roda o legado do jeito que o app rodava: `migrarDB` recalculava ano a ano,
    e o encadeamento entre anos só fecha se for em ordem crescente. */
-function saidaLegado(e, anos, anoAlvo) {
+function saidaLegado(e, anos, anoAlvo, regra13) {
   const copia = JSON.parse(JSON.stringify(e));
-  for (const a of anos) recalcSaldoICMS_legado(copia, a);
+  for (const a of anos) recalcSaldoICMS_legado(copia, a, regra13);
   return [...Array(12)].map((_, mes) => {
     const l = copia.lancamentos[keyMes(anoAlvo, mes)] || {};
     return {
@@ -109,22 +125,33 @@ function saidaLegado(e, anos, anoAlvo) {
   });
 }
 
+/* Só as quatro chaves que o legado produz: `icmsRecolher` é novo e é
+   conferido nos testes da regra 5, mais abaixo. */
 function saidaPura(e, anoAlvo) {
-  return JSON.parse(JSON.stringify(m.apurarICMSEmpresa(e, anoAlvo)));
+  return JSON.parse(
+    JSON.stringify(
+      m.apurarICMSEmpresa(e, anoAlvo).map((x) => ({
+        mes: x.mes,
+        icmsSaldoAnt: x.icmsSaldoAnt,
+        icmsTransportar: x.icmsTransportar,
+        temApurICMS: x.temApurICMS,
+      })),
+    ),
+  );
 }
 
 /* ---------- regressão ---------- */
 
-test('regressão: 40 bases geradas, um ano — número idêntico ao legado', () => {
+test('regressão: 40 bases sem saldo negativo, um ano — número idêntico ao legado', () => {
   for (let s = 1; s <= 40; s++) {
-    const e = baseGerada(s, [2026]);
+    const e = baseGerada(s, [2026], true);
     assert.deepEqual(saidaPura(e, 2026), saidaLegado(e, [2026], 2026), 'semente ' + s);
   }
 });
 
-test('regressão: 40 bases geradas, três anos encadeados', () => {
+test('regressão: 40 bases sem saldo negativo, três anos encadeados', () => {
   for (let s = 101; s <= 140; s++) {
-    const e = baseGerada(s, [2024, 2025, 2026]);
+    const e = baseGerada(s, [2024, 2025, 2026], true);
     for (const alvo of [2024, 2025, 2026]) {
       assert.deepEqual(
         saidaPura(e, alvo),
@@ -133,6 +160,67 @@ test('regressão: 40 bases geradas, três anos encadeados', () => {
       );
     }
   }
+});
+
+test('regressão 13.B: 40 bases COM saldo negativo, três anos — legado + regra nova', () => {
+  for (let s = 201; s <= 240; s++) {
+    const e = baseGerada(s, [2024, 2025, 2026]);
+    for (const alvo of [2024, 2025, 2026]) {
+      assert.deepEqual(
+        saidaPura(e, alvo),
+        saidaLegado(e, [2024, 2025, 2026], alvo, true),
+        'semente ' + s + ' ano ' + alvo,
+      );
+    }
+  }
+});
+
+/* ---------- regra 5 (fase 13): negativo vira ICMS a recolher ---------- */
+
+test('13.B — caso real do Presumido 08/2026: recolhe 10.988,05', () => {
+  const e = {
+    icmsImplantComp: '2026-08',
+    icmsImplantValor: 1463.36,
+    lancamentos: { '2026-08': { creditoICMSmes: 65324.96, icmsDebito: 77776.37 } },
+  };
+  const r = m.apurarICMSEmpresa(e, 2026)[7];
+  assert.equal(r.icmsSaldoAnt, 1463.36);
+  assert.equal(r.icmsTransportar, 0);
+  assert.ok(Math.abs(r.icmsRecolher - 10988.05) < 0.005, 'recolher ' + r.icmsRecolher);
+});
+
+test('13.B — mês a recolher não deixa saldo negativo para o seguinte', () => {
+  const e = {
+    icmsImplantComp: '2026-01',
+    icmsImplantValor: 1000,
+    lancamentos: {
+      '2026-01': { creditoICMSmes: 500, icmsDebito: 2000, fechamento: fechado() },
+      '2026-02': { creditoICMSmes: 800, icmsDebito: 300 },
+    },
+  };
+  const r = m.apurarICMSEmpresa(e, 2026);
+  assert.equal(r[0].icmsRecolher, 500);
+  assert.equal(r[0].icmsTransportar, 0);
+  assert.equal(r[1].icmsSaldoAnt, 0, 'a regra antiga passaria −500');
+  assert.equal(r[1].icmsTransportar, 500);
+  assert.equal(r[1].icmsRecolher, 0);
+});
+
+test('13.B — outros créditos e outros débitos entram na conta', () => {
+  const e = {
+    lancamentos: {
+      '2026-01': { creditoICMSmes: 100, outrosCreditosICMS: 50, icmsDebito: 400, outrosDebitosICMS: 20 },
+    },
+  };
+  assert.equal(m.apurarICMSEmpresa(e, 2026)[0].icmsRecolher, 270);
+});
+
+test('13.B — resultado zero não recolhe nem transporta', () => {
+  const e = { lancamentos: { '2026-01': { creditoICMSmes: 300, icmsDebito: 300 } } };
+  const r = m.apurarICMSEmpresa(e, 2026)[0];
+  assert.equal(r.icmsRecolher, 0);
+  assert.equal(r.icmsTransportar, 0);
+  assert.equal(r.temApurICMS, true);
 });
 
 /* ---------- as quatro regras, uma a uma ---------- */
@@ -255,4 +343,5 @@ test('o derivado escrito em memória não sobrevive ao mapper', () => {
   assert.equal(row.dados.icmsTransportar, undefined);
   assert.equal(row.dados.icmsSaldoAnt, undefined);
   assert.equal(row.dados.temApurICMS, undefined);
+  assert.equal(row.dados.icmsRecolher, undefined, '13.B: o a recolher também é derivado');
 });
