@@ -97,6 +97,9 @@ const CADASTRO_EMPRESA = [
   'socios',
   'icmsImplantValor',
   'icmsImplantComp',
+  // FASE 13 · bloco C — implantação do saldo credor de IPI (Lucro Real)
+  'ipiImplantValor',
+  'ipiImplantComp',
 ];
 
 function empresaToRow(e) {
@@ -225,6 +228,7 @@ const CAMPOS_DEMAIS = [
   'creditoPIS',
   'creditoCOFINS',
   'creditoIPI',
+  'debitoIPI', //  FASE 13 · bloco C — apuração de IPI do Lucro Real
 ];
 
 /* O regime da EMPRESA decide o formato. Nunca o conteúdo do lançamento. */

@@ -654,6 +654,7 @@ function viewDemaisLancamento(){
   const mesAtual=compMonths(state.comp)[0];
   const l=lancParaTela(e,state.ano,mesAtual);
   const apur=apuracaoComRascunho(e,state.ano)[mesAtual];
+  const apIpi=isReal(e)?apuracaoIPIComRascunho(e,state.ano)[mesAtual]:null;   // 13.C
   const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
   return drCompSelector()+drFechamentoBar(e)+
   (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. ${can('reabrir')?'Use <b>↺ Reabrir</b> acima para editar.':'Para editar, peça a reabertura a um <b>administrador</b>.'}</div></div>`
@@ -680,8 +681,16 @@ function viewDemaisLancamento(){
     </div>
     <div class="sechead">Créditos de PIS / COFINS / IPI</div>
     <div class="grid g4">
-      ${[['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}
+      ${[['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],['creditoIPI','CRÉDITO DE IPI']].concat(isReal(e)?[['debitoIPI','DÉBITO DE IPI']]:[]).map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}
     </div>
+    ${apIpi?`<div class="sechead">Apuração de IPI — a recolher ou a transportar</div>
+    <div class="grid g4">
+      <div class="field"><label>SALDO IPI</label><input id="drIpiAnt" value="${fmtNum(apIpi.saldoAnt||0)}" readonly title="Vem do IPI a transportar do mês anterior fechado (ou da implantação no Cadastro)"></div>
+      <div class="field"><label>(+) CRÉDITOS IPI DO MÊS</label><input id="drIpiCred" value="${fmtNum(apIpi.credito||0)}" readonly></div>
+      <div class="field"><label>(−) DÉBITO IPI DO MÊS</label><input id="drIpiDeb" value="${fmtNum(apIpi.debito||0)}" readonly></div>
+      <div class="field"><label>= IPI A TRANSPORTAR</label><input id="drIpiTransp" value="${fmtNum(apIpi.transportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
+      <div class="field"><label>= IPI A RECOLHER</label><input id="drIpiRecolher" value="${fmtNum(apIpi.recolher||0)}" readonly style="font-weight:800;color:var(--red)"></div>
+    </div>`:''}
     <div class="sechead">Apuração de ICMS — a recolher ou a transportar</div>
     <div class="grid g4">
       <div class="field"><label>SALDO CREDOR MÊS ANTERIOR</label><input id="drIcmsAnt" value="${fmtNum(apur.icmsSaldoAnt||0)}" readonly title="Vem do ICMS a transportar apurado no mês anterior (ou da implantação no Cadastro)"></div>
@@ -734,13 +743,15 @@ function lancParaTela(e,ano,mes){
 }
 /* Apuração de ICMS considerando o que está sendo digitado, sem tocar no
    dado gravado — a função de apuração é pura, então basta uma visão. */
-function apuracaoComRascunho(e,ano){
-  if(!rascunhoLanc || rascunhoLanc.empId!==e.id || compDeChave(rascunhoLanc.chave).ano!==ano)
-    return apurarICMSEmpresa(e,ano);
+/* 13.C: a mesma visão serve a qualquer apuração — ICMS, IPI e filiais. */
+function empresaComRascunho(e,ano){
+  if(!rascunhoLanc || rascunhoLanc.empId!==e.id || compDeChave(rascunhoLanc.chave).ano!==ano) return e;
   const lancs=Object.assign({}, e.lancamentos||{});
   lancs[rascunhoLanc.chave]=rascunhoLanc.dados;
-  return apurarICMSEmpresa(Object.assign({}, e, {lancamentos:lancs}), ano);
+  return Object.assign({}, e, {lancamentos:lancs});
 }
+function apuracaoComRascunho(e,ano){ return apurarICMSEmpresa(empresaComRascunho(e,ano), ano); }
+function apuracaoIPIComRascunho(e,ano){ return apurarIPIEmpresa(empresaComRascunho(e,ano), ano); }
 function descartarRascunho(){ rascunhoLanc=null; }
 function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes); markDirty();
   document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); });
@@ -750,7 +761,8 @@ function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.
   const cr=$('#drIcmsCred'); if(cr)cr.value=fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0));
   const de=$('#drIcmsDeb'); if(de)de.value=fmtNum((Number(l.icmsDebito)||0)+(Number(l.icmsDebitoRemessas)||0)+(Number(l.outrosDebitosICMS)||0));
   const tr=$('#drIcmsTransp'); if(tr)tr.value=fmtNum(apur.icmsTransportar||0);
-  const rc=$('#drIcmsRecolher'); if(rc)rc.value=fmtNum(apur.icmsRecolher||0); }
+  const rc=$('#drIcmsRecolher'); if(rc)rc.value=fmtNum(apur.icmsRecolher||0);
+  if(isReal(e)){ const ai=apuracaoIPIComRascunho(e,state.ano)[mes]; [['#drIpiAnt','saldoAnt'],['#drIpiCred','credito'],['#drIpiDeb','debito'],['#drIpiTransp','transportar'],['#drIpiRecolher','recolher']].forEach(([s,f])=>{ const x=$(s); if(x)x.value=fmtNum(ai[f]||0); }); } }
 /* Único ponto em que o rascunho vira dado em memória. Continua sendo passo
    separado da GRAVAÇÃO: quem grava é `drSalvar`. */
 function drCollect(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes);
@@ -781,6 +793,7 @@ function viewDemaisHistorico(){
   // 13.B — Lucro Real nomeia o bloco pela matriz (as filiais vêm logo abaixo, no bloco E)
   const tituloICMS=isReal(e)?('APURAÇÃO DE ICMS - MATRIZ'+(normCnpj(e.cnpj)?' - '+esc(fmtCnpj14(normCnpj(e.cnpj))):'')):'APURAÇÃO DE ICMS';
   const rotuloRecolher=isReal(e)?'ICMS A RECOLHER DO MÊS':'ICMS A RECOLHER';
+  const apIPI=isReal(e)?apurarIPIEmpresa(e,state.ano):null;   // 13.C — calculado aqui, nunca escrito no lançamento
   recalcSaldoICMS(e,state.ano);
   const rows=[...Array(12)].map((_,m)=>drCalc(e,drGetLanc(e,state.ano,m)));
   const GRP='__grp';
@@ -790,6 +803,7 @@ function viewDemaisHistorico(){
     ['totalImpostos','TOTAL IMPOSTOS'],
     ['folha','FOLHA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3'],
     ['totalDespesas','TOTAL DESPESAS'],['lucro','LUCRO/PREJUÍZO'],
+    ...(apIPI?[[GRP,'APURAÇÃO DE IPI'],['ipi:saldoAnt','SALDO IPI'],['ipi:credito','CRÉDITOS IPI DO MÊS'],['ipi:debito','DÉBITO IPI DO MÊS'],['ipi:recolher','IPI A RECOLHER'],['ipi:transportar','IPI A TRANSPORTAR']]:[]),
     [GRP,tituloICMS],
     ['icmsSaldoAnt','SALDO CREDOR MÊS ANTERIOR'],
     ['creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['outrosCreditosICMS','OUTROS CRÉDITOS DE ICMS'],['icmsDebitoTotal','(−) DÉBITO DE ICMS DO MÊS'],['icmsRecolher',rotuloRecolher],['creditoICMS','ICMS A TRANSPORTAR'],
@@ -799,8 +813,10 @@ function viewDemaisHistorico(){
   ];
   const totais=new Set(['totalImpostos','totalDespesas','lucro']);
   const saldo=new Set(['creditoICMS','icmsSaldoAnt']);   // saldo credor corrente: TOTAL = dezembro (não soma)
-  const cell=(k,m)=>{ if((k==='creditoICMS'||k==='icmsRecolher') && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
-  const tot=k=>{ if(k==='creditoICMS')return rows[11].temApurICMS?fmtNum(rows[11].creditoICMS||0):'—'; if(saldo.has(k))return fmtNum(rows[11][k]||0); let s=0; for(let m=0;m<12;m++)s+=rows[m][k]||0; return fmtNum(s); };
+  const cell=(k,m)=>{ if(k.indexOf('ipi:')===0){ const f=k.slice(4), r=apIPI[m]; if((f==='recolher'||f==='transportar') && !r.temApur) return `<td style="color:#cbd5e1">—</td>`; return `<td>${fmtNum(r[f]||0)}</td>`; }
+    if((k==='creditoICMS'||k==='icmsRecolher') && !rows[m].temApurICMS) return `<td style="color:#cbd5e1">—</td>`; const v=rows[m][k]||0; const cls=(k==='lucro')?(v>=0?'pos':'neg'):''; return `<td class="${cls}">${fmtNum(v)}</td>`; };
+  const tot=k=>{ if(k.indexOf('ipi:')===0){ const f=k.slice(4); if(f==='saldoAnt')return fmtNum(apIPI[11].saldoAnt||0); if(f==='transportar')return apIPI[11].temApur?fmtNum(apIPI[11].transportar||0):'—'; let s=0; for(let m=0;m<12;m++)s+=apIPI[m][f]||0; return fmtNum(s); }
+    if(k==='creditoICMS')return rows[11].temApurICMS?fmtNum(rows[11].creditoICMS||0):'—'; if(saldo.has(k))return fmtNum(rows[11][k]||0); let s=0; for(let m=0;m<12;m++)s+=rows[m][k]||0; return fmtNum(s); };
   return `<div class="rowsplit"><div class="field"><label>Ano</label><select onchange="setAno(this.value)">${anos.map(a=>`<option ${a===state.ano?'selected':''}>${a}</option>`).join('')}</select></div>
     <div style="margin-left:auto;align-self:center;color:#64748b;font-size:12px">Painel anual — ${state.ano}</div></div>
   <div class="scroll"><table class="tbl"><thead><tr><th>Conta / ${state.ano}</th>${MESES_ABR.map(m=>`<th>${m}</th>`).join('')}<th>TOTAL</th></tr></thead><tbody>
@@ -942,7 +958,7 @@ function pedirReabertura(e,ano,mes){
     `<div style="font-size:13px;line-height:1.6">
       <p>Reabrir devolve a competência para edição e <b>fica registrado</b>: quem reabriu, quando e por quê.</p>
       ${afetadas.length?`<div class="card" style="border-left:4px solid var(--amber);margin:12px 0"><div class="body" style="font-size:12px">
-        <b>⚠️ A cadeia de ICMS será afetada.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
+        <b>⚠️ A cadeia de saldo credor (ICMS${isReal(e)?' e IPI':''}) será afetada.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
         <div style="margin-top:6px;font-weight:700">${afetadas.map(x=>esc(x)).join(' · ')}</div>
         <div style="margin-top:6px;color:var(--muted)">Se outra pessoa estiver trabalhando nessas competências, avise antes.</div>
       </div></div>`:''}
@@ -989,7 +1005,12 @@ async function confirmarReabertura(ano,mes){
  * seguintes") ninguém lê. */
 function competenciasAfetadas(e,ano,mes){
   if(!isDemais(e)) return [];
-  return competenciasDependentes(e.lancamentos, ano, mes, 12)
+  const dep=competenciasDependentes(e.lancamentos, ano, mes);
+  // 13.C — no Lucro Real o IPI tem cadeia própria, apurada pelo motor
+  if(isReal(e)){ const porAno={}; anosComLancamento(e.lancamentos).filter(a=>a>=ano).forEach(a=>{ porAno[a]=apurarIPIEmpresa(e,a); }); dep.push(...dependentesDeSaldo(porAno, ano, mes)); }
+  const vistos=new Set();
+  return dep.filter(c=>{ const k=c.ano*12+c.mes; if(vistos.has(k))return false; vistos.add(k); return true; })
+    .sort((a,b)=>a.ano-b.ano||a.mes-b.mes).slice(0,12)
     .map(c=>MESES_ABR[c.mes]+'/'+c.ano);
 }
 
@@ -1443,6 +1464,13 @@ function viewCadastro(){
     <div class="grid g4">
       <div class="field"><label>SALDO CREDOR DE ICMS (implantação)</label><input value="${e.icmsImplantValor?fmtNum(e.icmsImplantValor):''}" data-c="icmsImplantValor" data-money="1" placeholder="0,00"></div>
       <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.icmsImplantComp||'')}" data-c="icmsImplantComp"></div>
+    </div>
+  </div></div>`:''}
+  ${isReal(e)?`<div class="card"><div class="head"><h3>Implantação — Saldo credor de IPI</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
+    <div class="hint">Informe o <b>saldo credor de IPI acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
+    <div class="grid g4">
+      <div class="field"><label>SALDO CREDOR DE IPI (implantação)</label><input value="${e.ipiImplantValor?fmtNum(e.ipiImplantValor):''}" data-c="ipiImplantValor" data-money="1" placeholder="0,00"></div>
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.ipiImplantComp||'')}" data-c="ipiImplantComp"></div>
     </div>
   </div></div>`:''}
   <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">

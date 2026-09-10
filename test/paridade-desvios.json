@@ -814,6 +814,22 @@
         {
           "nome": "formatoICMS",
           "motivo": "13.B — traduz a saída do motor para os nomes que as telas do ICMS já leem (icmsSaldoAnt, icmsTransportar, icmsRecolher, temApurICMS)"
+        },
+        {
+          "nome": "apurarIPIEmpresa",
+          "motivo": "13.C — apuração de IPI do Lucro Real pelo mesmo motor do ICMS, com implantação própria no Cadastro. Calculada na tela, nunca escrita no lançamento"
+        },
+        {
+          "nome": "dependentesDeSaldo",
+          "motivo": "13.C — quem depende de uma reabertura, para cadeias que não escrevem derivado no lançamento (IPI, ICMS de filial)"
+        },
+        {
+          "nome": "empresaComRascunho",
+          "motivo": "13.C — a visão empresa + rascunho do Lançamento, que era interna de apuracaoComRascunho, passa a servir ICMS, IPI e filiais"
+        },
+        {
+          "nome": "apuracaoIPIComRascunho",
+          "motivo": "13.C — IPI do Lançamento acompanhando o que está sendo digitado, sem gravar"
         }
       ],
       "funcoesRemovidas": [],

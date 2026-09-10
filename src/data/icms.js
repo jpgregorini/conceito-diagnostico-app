@@ -110,3 +110,30 @@ function aplicarApuracaoICMSEmMemoria(e, ano) {
   }
   return res;
 }
+
+/* ============================================================
+   FASE 13 · bloco C — IPI do Lucro Real
+
+   Mesma cadeia do ICMS (motor de src/data/apuracao.js): implantação no
+   Cadastro, só propaga de mês fechado, negativo vira IPI a recolher. O IPI
+   é apurado só na matriz — o de filial chega somado pelo PDF.
+
+   Diferente do ICMS, NÃO há ponte de memória: a tela chama isto e usa o
+   retorno. Nenhum derivado de IPI encosta no lançamento, então não há o que
+   o mapper precise descartar.
+   ============================================================ */
+
+const LEITOR_IPI = {
+  credito: (l) => Number(l.creditoIPI) || 0,
+  debito: (l) => Number(l.debitoIPI) || 0,
+  saldoInicial: () => 0,
+};
+
+/** @returns saída do motor: [{mes, saldoAnt, credito, debito, recolher, transportar, temApur}] */
+function apurarIPIEmpresa(e, ano) {
+  const opts = {
+    implantComp: e && e.ipiImplantComp,
+    implantValor: e && e.ipiImplantValor,
+  };
+  return apurarSaldoEmpresa((e && e.lancamentos) || {}, ano, opts, LEITOR_IPI);
+}

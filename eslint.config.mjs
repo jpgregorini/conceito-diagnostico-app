@@ -40,7 +40,10 @@ const G_DATA_MAPPER = ro([
 ]);
 // FASE 13 — motor genérico de saldo credor (ICMS, ICMS por filial, IPI).
 const G_DATA_APURACAO = ro(['anosComLancamento', 'apurarSaldoAno', 'apurarSaldoEmpresa']);
-const G_DATA_ICMS = ro(['LEITOR_ICMS', 'formatoICMS', 'apurarICMSAno', 'apurarICMSEmpresa', 'aplicarApuracaoICMSEmMemoria']);
+const G_DATA_ICMS = ro([
+  'LEITOR_ICMS', 'formatoICMS', 'apurarICMSAno', 'apurarICMSEmpresa', 'aplicarApuracaoICMSEmMemoria',
+  'LEITOR_IPI', 'apurarIPIEmpresa',
+]);
 // FASE 13 — regime da empresa e da aba (Lucro Presumido × Lucro Real).
 const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navDoRegime', 'regimeDaNavId']);
 // Consulta de CNPJ: saiu do app.js, que continua sendo quem chama.
@@ -54,7 +57,7 @@ const G_DATA_REPO = ro([
   'fecharCompetencia', 'reabrirCompetencia', 'listarAuditoria',
 ]);
 const G_DATA_FECHAMENTO = ro([
-  'aliquotasDoLancamento', 'fechadoSemSnapshot', 'competenciasDependentes',
+  'aliquotasDoLancamento', 'fechadoSemSnapshot', 'competenciasDependentes', 'dependentesDeSaldo',
 ]);
 // FASE 07 — migração: a regra pura e a tela.
 const G_DATA_IMPORTACAO = ro([

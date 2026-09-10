@@ -66,3 +66,22 @@ function competenciasDependentes(lancamentos, ano, mes, limite) {
   fora.sort((a, b) => a.ano - b.ano || a.mes - b.mes);
   return limite ? fora.slice(0, limite) : fora;
 }
+
+/**
+ * FASE 13 · bloco C — a mesma pergunta, para cadeias apuradas pelo motor de
+ * src/data/apuracao.js (IPI, ICMS de filial), que não escrevem nada no
+ * lançamento e por isso não podem ser lidas de `lancamentos`.
+ *
+ * @param {object} porAno  { [ano]: saída de apurarSaldoAno / apurarSaldoEmpresa }
+ * @returns {Array<{ano, mes}>} em ordem crescente
+ */
+function dependentesDeSaldo(porAno, ano, mes) {
+  const fora = [];
+  for (const a of Object.keys(porAno || {}).map(Number)) {
+    for (const r of porAno[a] || []) {
+      if (a < ano || (a === ano && r.mes <= mes)) continue;
+      if (r.temApur || Number(r.saldoAnt) || Number(r.transportar)) fora.push({ ano: a, mes: r.mes });
+    }
+  }
+  return fora.sort((x, y) => x.ano - y.ano || x.mes - y.mes);
+}
