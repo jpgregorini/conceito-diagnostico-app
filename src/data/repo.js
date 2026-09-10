@@ -210,9 +210,10 @@ function lancamentoVazio(row, lanc) {
   const f = (lanc || {}).fechamento;
   if (f && (f.fechado || f.em)) return false;
   for (const [k, v] of Object.entries(row.dados || {})) {
-    if (k === 'regime') continue; //  discriminador não é conteúdo
+    if (k === 'regime' || k === 'presumidoParams') continue; //  discriminador e parâmetros congelados (13.D) não são conteúdo
     if (v === null || v === undefined || v === '' || v === 0) continue;
     if (Array.isArray(v) && !v.length) continue;
+    if (v && typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length) continue; //  13: objeto aninhado vazio
     return false;
   }
   return true;

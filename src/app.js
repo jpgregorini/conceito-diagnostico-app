@@ -148,6 +148,8 @@ async function persistirCompetencias(e, comps){
 }
 async function gravarUmaCompetencia(e, ano, mes){
   const l = (e.lancamentos||{})[keyMes(ano,mes)];
+  // 13.D — o Presumido congela no lançamento os parâmetros com que ele foi calculado
+  if(l && isPresumido(e) && !(l.fechamento&&l.fechamento.fechado)) l.presumidoParams=paramsDoCadastro(e);
   const salvo = await salvarLancamento(e, ano, mes, l);
   if(salvo && l){ l._id = salvo._id; l._versao = salvo._versao; }
 }
@@ -559,22 +561,9 @@ function origemAliquotas(l){
     return '<b>⚠️ Sem snapshot:</b> mês fechado antes do registro de alíquotas. Os valores acima usam a tabela <b>vigente hoje</b> e podem não ser os do fechamento original.';
   return 'Alíquotas da <b>tabela vigente</b>. Elas serão congeladas quando a competência for fechada.';
 }
-function drCalc(e,l){
+function drCalc(e,l,ano,mes){
   const receita=Number(l.receita)||0;
-  const carga=Number(l.cargaTributaria)||0;
-  const impCalc=impostosCalc(receita, carga, tributosDoLancamento(l));
-  const impMap={}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
-  const val=k=>{ const m=Number(l[k]); if(m)return m; return impMap[k]||0; };
-  const iss=val('iss'),icms=val('icms'),ipi=val('ipi'),cofins=val('cofins'),pis=val('pis'),csll=val('csll'),irpj=val('irpj');
-  const totalImpostos=iss+icms+ipi+cofins+pis+csll+irpj;
-  const folha=(Number(l.fopag)||0)+(Number(l.fgts)||0)+(Number(l.proLabore)||0)+(Number(l.inssPatronal)||0);
-  const outras=(Number(l.aluguel)||0)+(Number(l.distribuicaoLucros)||0)+(Number(l.outrasDespesas2)||0)+(Number(l.outrasDespesas3)||0);
-  const compras=Number(l.compras)||0;
-  const totalDespesas=compras+totalImpostos+folha+outras;
-  const lucro=receita-totalDespesas;
-  const aliqEfetiva= receita>0 ? totalImpostos/receita : 0;
-  const creditoPIS=Number(l.creditoPIS)||0, creditoCOFINS=Number(l.creditoCOFINS)||0, creditoIPI=Number(l.creditoIPI)||0;
-  // Apuração de ICMS
+  // Apuração de ICMS — antes dos impostos: no Lucro Presumido o ICMS do total é o ICMS A RECOLHER (13.D)
   const creditoICMSmes=Number(l.creditoICMSmes)||0, creditoIcmsRemDevol=Number(l.creditoIcmsRemDevol)||0;
   const icmsDebito=Number(l.icmsDebito)||0, icmsDebitoRemessas=Number(l.icmsDebitoRemessas)||0;
   const outrosCreditosICMS=Number(l.outrosCreditosICMS)||0, outrosDebitosICMS=Number(l.outrosDebitosICMS)||0;   // ajustes manuais (fora do acumulador)
@@ -584,14 +573,31 @@ function drCalc(e,l){
   const saldoICMS=icmsSaldoAnt+creditoICMStotal-icmsDebitoTotal;     // saldo ant. + créditos − débitos
   const creditoICMS=saldoICMS>0?saldoICMS:0;                          // 13.B: ICMS a transportar nunca é negativo
   const icmsRecolher=saldoICMS<0?-saldoICMS:0;                         // 13.B: o que falta é ICMS a recolher do mês
+  // 13.D — Lucro Presumido: impostos pela calculadora (src/data/presumido.js). Lucro Real: pela carga digitada, como sempre.
+  const presumido=isPresumido(e) && ano!=null && mes!=null;
+  const pres=presumido?presumidoDoAno(e,ano)[mes]:null;
+  let carga=presumido?null:(Number(l.cargaTributaria)||0);
+  const impCalc=presumido?{linhas:[],total:0,base:0,somaAliq:0}:impostosCalc(receita, carga, tributosDoLancamento(l));
+  const impMap=presumido?{pis:pres.pis,cofins:pres.cofins,irpj:pres.irpj,csll:pres.csll,icms:icmsRecolher}:{}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
+  const val=k=>{ const m=Number(l[k]); if(m)return m; return impMap[k]||0; };
+  const iss=val('iss'),icms=val('icms'),ipi=val('ipi'),cofins=val('cofins'),pis=val('pis'),csll=val('csll'),irpj=val('irpj');
+  const totalImpostos=iss+icms+ipi+cofins+pis+csll+irpj;
+  const folha=(Number(l.fopag)||0)+(Number(l.fgts)||0)+(Number(l.proLabore)||0)+(Number(l.inssPatronal)||0);
+  const outras=(Number(l.aluguel)||0)+(Number(l.distribuicaoLucros)||0)+(Number(l.outrasDespesas2)||0)+(Number(l.outrasDespesas3)||0);
+  const compras=Number(l.compras)||0;
+  const totalDespesas=compras+totalImpostos+folha+outras;
+  const lucro=receita-totalDespesas;
+  const aliqEfetiva= receita>0 ? totalImpostos/receita : 0;
+  if(presumido) carga=aliqEfetiva;   // 13.D — no Presumido a carga é calculada (impostos ÷ faturamento), não digitada
+  const creditoPIS=Number(l.creditoPIS)||0, creditoCOFINS=Number(l.creditoCOFINS)||0, creditoIPI=Number(l.creditoIPI)||0;
   const cbs=creditoPIS+creditoCOFINS;
   const aluguel=Number(l.aluguel)||0, distribuicaoLucros=Number(l.distribuicaoLucros)||0, outrasDespesas2=Number(l.outrasDespesas2)||0, outrasDespesas3=Number(l.outrasDespesas3)||0;
-  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,icmsRecolher,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base};
+  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,icmsRecolher,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base,presumido:pres};
 }
 // Agrega mês OU trimestre (soma dos 3 meses)
 function drCalcComp(e,ano,comp){
   recalcSaldoICMS(e,ano);
-  const months=compMonths(comp); const parts=months.map(m=>drCalc(e,drGetLanc(e,ano,m)));
+  const months=compMonths(comp); const parts=months.map(m=>drCalc(e,drGetLanc(e,ano,m),ano,m));
   if(parts.length===1) return parts[0];
   const keys=['receita','vendas','iss','icms','ipi','cofins','pis','csll','irpj','totalImpostos','folha','outras','aluguel','distribuicaoLucros','outrasDespesas2','outrasDespesas3','compras','totalDespesas','lucro','creditoICMSmes','creditoIcmsRemDevol','creditoICMStotal','outrosCreditosICMS','outrosDebitosICMS','icmsDebito','icmsDebitoRemessas','icmsDebitoTotal','icmsRecolher','creditoPIS','creditoCOFINS','creditoIPI','cbs','base'];
   const agg={carga:null}; keys.forEach(k=>agg[k]=parts.reduce((a,p)=>a+(p[k]||0),0));
@@ -617,7 +623,7 @@ function drFechamentoBar(e){
   const st = fechado?'FECHADO':(tri?'AGUARDANDO OS 3 MESES':'ABERTO');
   const l=tri?null:drGetLanc(e,state.ano,compMonths(comp)[0]);
   // 6.1 — quem fecha precisa enxergar de onde vêm os 7 impostos daquele mês.
-  const marca = l&&semSnapshot(l)
+  const marca = isPresumido(e) ? '' : l&&semSnapshot(l)   // 13.D: o Presumido não usa a tabela de alíquotas
     ? `<span class="badge prej" title="Mês fechado antes do registro de alíquotas; os impostos usam a tabela vigente hoje">sem snapshot</span>`
     : (l&&l.fechamento&&l.fechamento.fechado
         ? `<span class="badge" title="Alíquotas congeladas no fechamento">alíquotas congeladas</span>` : '');
@@ -634,6 +640,53 @@ function drFechamentoBar(e){
 function toggleFechamentoComp(){
   const e=getEmp(); if(!e||compIsTri(state.comp))return;
   alternarFechamento(e, state.ano, compMonths(state.comp)[0]);
+}
+/* --------- 13.D: Lucro Presumido ---------
+ * A regra está em src/data/presumido.js, pura e testada. Aqui fica só de onde
+ * vêm os 12 meses do ano e os parâmetros de cada um (congelados se fechado).
+ * `emp` pode ser a visão com o rascunho do Lançamento (`empresaComRascunho`). */
+function presumidoDoAno(emp,ano){
+  const lancs=[], params=[];
+  for(let m=0;m<12;m++){ const l=(emp.lancamentos||{})[keyMes(ano,m)]||{}; lancs.push(l); params.push(paramsDoLancamento(l,emp)); }
+  return calcularAnoPresumido(lancs, params, ano);
+}
+function drPresumidoResumo(e,l,mes){
+  const emp=empresaComRascunho(e,state.ano);
+  const p=presumidoDoAno(emp,state.ano)[mes];
+  const apur=apuracaoComRascunho(e,state.ano)[mes];
+  const par=paramsDoLancamento(l,e);
+  const man=k=>Number(l[k])>0;
+  const linha=(nome,k,base,aliq,calculado)=>({nome, base, aliq, valor: man(k)?Number(l[k]):calculado, manual: man(k)});
+  const rotTri=p.fimTrimestre?' (trimestre)':' (estimativa do mês)';
+  const rows=[
+    linha('PIS','pis',p.basePisCofins,PRESUMIDO.pis,p.pis),
+    linha('COFINS','cofins',p.basePisCofins,PRESUMIDO.cofins,p.cofins),
+    linha('IRPJ'+rotTri,'irpj',p.baseIrpj,PRESUMIDO.irpj,p.irpj),
+    linha('CSLL'+rotTri,'csll',p.baseCsll,PRESUMIDO.csll,p.csll),
+    linha('ICMS (a recolher da apuração)','icms',null,null,apur.icmsRecolher||0),
+    linha('ISS (informado)','iss',null,null,0),
+    linha('IPI (informado)','ipi',null,null,0),
+  ];
+  const total=rows.reduce((a,b)=>a+b.valor,0); const receita=Number(l.receita)||0;
+  return {p, par, rows, total, carga: receita>0?total/receita:0};
+}
+function drPresumidoTabela(e,l,mes){
+  const r=drPresumidoResumo(e,l,mes), p=r.p, par=r.par;
+  return `<table class="tbl"><thead><tr><th style="text-align:left">Imposto</th><th>Base</th><th>Alíquota</th><th>Valor</th></tr></thead><tbody>
+    ${r.rows.map(x=>`<tr><td style="text-align:left">${esc(x.nome)}${x.manual?' <span class="badge prej">manual</span>':''}</td><td>${x.base==null?'—':fmtBRL(x.base)}</td><td>${x.aliq==null?'—':fmtPct(x.aliq)}</td><td>${fmtBRL(x.valor)}</td></tr>`).join('')}
+    <tr class="total"><td style="text-align:left">TOTAL DE IMPOSTOS · CARGA</td><td></td><td>${fmtPct(r.carga)}</td><td>${fmtBRL(r.total)}</td></tr>
+  </tbody></table>
+  <div class="hint" style="margin-top:10px">Presunção: IRPJ <b>${fmtPct(par.presuncaoIrpj)}</b> · CSLL <b>${fmtPct(par.presuncaoCsll)}</b> (Cadastro). PIS/COFINS sobre a receita bruta sem o ICMS das vendas, líquido das devoluções.
+    ${p.fimTrimestre?`Último mês do trimestre: IRPJ e CSLL = total do trimestre − meses anteriores${p.adicional?` · adicional do IRPJ <b>${fmtBRL(p.adicional)}</b>`:''}${p.excessoLc224?` · LC 224: acréscimo de 10% na presunção sobre <b>${fmtBRL(p.excessoLc224)}</b>`:''}.`:'IRPJ e CSLL são trimestrais: este mês mostra a estimativa; o adicional e a LC 224 entram no último mês do trimestre.'}
+    LC 224/2025: ${par.lc224APartirDe==null?'<b>não aplicada</b>':'a partir de <b>'+par.lc224APartirDe+'</b>'}.
+    ${(!par.presuncaoIrpj||!par.presuncaoCsll)?'<br><b>⚠️ Informe o % de presunção de IRPJ e CSLL no Cadastro.</b>':''}</div>`;
+}
+function opcoesLc224(e){
+  const v=e.lc224APartirDe==null?'':String(e.lc224APartirDe); const y=new Date().getFullYear();
+  const padrao=lc224AnoInicial(Object.assign({},e,{lc224APartirDe:''}));
+  const anos=[]; for(let a=PRESUMIDO.lc224.anoMinimo;a<=Math.max(y,padrao)+3;a++)anos.push(a);
+  return [['','Padrão — a partir de '+padrao+' (ano seguinte ao 1º lançamento)'],...anos.map(a=>[String(a),'Aplicar a partir de '+a]),['nao','Não aplicar (liminar)']]
+    .map(([val,lab])=>`<option value="${val}" ${v===val?'selected':''}>${esc(lab)}</option>`).join('');
 }
 function drImpostosTabela(e,l){
   const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0, tributosDoLancamento(l));
@@ -656,17 +709,20 @@ function viewDemaisLancamento(){
   const apur=apuracaoComRascunho(e,state.ano)[mesAtual];
   const apIpi=isReal(e)?apuracaoIPIComRascunho(e,state.ano)[mesAtual]:null;   // 13.C
   const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
+  const lp=isPresumido(e); const resLP=lp?drPresumidoResumo(e,l,mesAtual):null;   // 13.D
   return drCompSelector()+drFechamentoBar(e)+
   (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. ${can('reabrir')?'Use <b>↺ Reabrir</b> acima para editar.':'Para editar, peça a reabertura a um <b>administrador</b>.'}</div></div>`
-   :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos. Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
+   :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. ${lp?'Informe a Receita — PIS, COFINS, IRPJ e CSLL são calculados pelo Presumido e o ICMS vem da apuração. ISS e IPI são informados. A <b>carga tributária é calculada</b> (total de impostos ÷ faturamento).':'Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos.'} Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
   <form id="drForm" onsubmit="return false">
-  <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3><button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">${can('tributos')?'⚙ Cadastrar impostos / alíquotas':'⚙ Ver impostos / alíquotas'}</button></div><div class="body">
+  <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3>${lp?'<span class="pill" style="margin-left:auto">Lucro Presumido — carga calculada</span>':`<button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">${can('tributos')?'⚙ Cadastrar impostos / alíquotas':'⚙ Ver impostos / alíquotas'}</button>`}</div><div class="body">
     <div class="grid g4">
       <div class="field"><label>RECEITA (faturamento)</label><input value="${fmtNum(l.receita)}" data-k="receita" data-money="1" ${oninp} ${ro}></div>
-      <div class="field"><label>% CARGA TRIBUTÁRIA</label><input value="${l.cargaTributaria!=null?(Number(l.cargaTributaria)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-k="cargaTributaria" data-pct="1" placeholder="ex.: 0,33" ${oninp} ${ro}></div>
+      ${lp?`<div class="field"><label>% CARGA TRIBUTÁRIA (calculada)</label><input id="drCarga" value="${fmtPct(resLP.carga)}" readonly title="Total de impostos ÷ faturamento × 100"></div>
+      ${[['ipiVendas','IPI DESTACADO NAS VENDAS'],['icmsStVendas','ICMS-ST NAS VENDAS'],['icmsDevolVenda','ICMS DAS DEVOLUÇÕES DE VENDA']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}`
+      :`<div class="field"><label>% CARGA TRIBUTÁRIA</label><input value="${l.cargaTributaria!=null?(Number(l.cargaTributaria)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-k="cargaTributaria" data-pct="1" placeholder="ex.: 0,33" ${oninp} ${ro}></div>`}
     </div>
   </div></div>
-  <div class="card"><div class="head"><h3>Impostos (pela carga tributária)</h3></div><div class="body"><div id="drImpostos">${drImpostosTabela(e,l)}</div>
+  <div class="card"><div class="head"><h3>${lp?'Impostos (calculados pelo Lucro Presumido)':'Impostos (pela carga tributária)'}</h3></div><div class="body"><div id="drImpostos">${lp?drPresumidoTabela(e,l,mesAtual):drImpostosTabela(e,l)}</div>
     <div class="sechead">Ajuste manual (opcional — sobrescreve o cálculo)</div>
     <div class="grid g4">${DR_IMPOSTOS7.map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" placeholder="auto" ${oninp} ${ro}></div>`).join('')}</div>
   </div></div>
@@ -755,7 +811,8 @@ function apuracaoIPIComRascunho(e,ano){ return apurarIPIEmpresa(empresaComRascun
 function descartarRascunho(){ rascunhoLanc=null; }
 function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes); markDirty();
   document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)l[k]=parseNum(el.value); });
-  const box=$('#drImpostos'); if(box)box.innerHTML=drImpostosTabela(e,l); const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0));
+  const box=$('#drImpostos'); if(box)box.innerHTML=isPresumido(e)?drPresumidoTabela(e,l,mes):drImpostosTabela(e,l);
+  const cg=$('#drCarga'); if(cg)cg.value=fmtPct(drPresumidoResumo(e,l,mes).carga); const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0));
   const apur=apuracaoComRascunho(e,state.ano)[mes];
   const ant=$('#drIcmsAnt'); if(ant)ant.value=fmtNum(apur.icmsSaldoAnt||0);
   const cr=$('#drIcmsCred'); if(cr)cr.value=fmtNum((Number(l.creditoICMSmes)||0)+(Number(l.creditoIcmsRemDevol)||0)+(Number(l.outrosCreditosICMS)||0));
@@ -795,7 +852,7 @@ function viewDemaisHistorico(){
   const rotuloRecolher=isReal(e)?'ICMS A RECOLHER DO MÊS':'ICMS A RECOLHER';
   const apIPI=isReal(e)?apurarIPIEmpresa(e,state.ano):null;   // 13.C — calculado aqui, nunca escrito no lançamento
   recalcSaldoICMS(e,state.ano);
-  const rows=[...Array(12)].map((_,m)=>drCalc(e,drGetLanc(e,state.ano,m)));
+  const rows=[...Array(12)].map((_,m)=>drCalc(e,drGetLanc(e,state.ano,m),state.ano,m));
   const GRP='__grp';
   const linhas=[
     ['receita','RECEITA'],['compras','COMPRAS'],
@@ -927,6 +984,18 @@ function alternarFechamento(e, ano, mes){
 
 async function fecharDaTela(e,ano,mes){
   const l=getLanc(e,ano,mes);
+  /* 13.D — Presumido: o IRPJ/CSLL do fim do trimestre depende dos meses
+     anteriores (e, com a LC 224, do ano todo). Fechar antes deles deixaria o
+     número fechado mudar depois. Mês sem lançamento não trava. */
+  if(isPresumido(e)){
+    const par=paramsDoCadastro(e);
+    const abertos=mesesQueTravamFechamento(mes, lc224Ativa(par,ano)).filter(m=>{ const x=(e.lancamentos||{})[keyMes(ano,m)]; return x && x._id && !(x.fechamento&&x.fechamento.fechado); });
+    if(abertos.length){ toast('Feche antes '+abertos.map(m=>MESES_ABR[m]).join(', ')+'/'+ano+': o IRPJ e a CSLL do trimestre dependem desses meses.','err'); return; }
+    const pp=l.presumidoParams||{};
+    if(l._id && (pp.presuncaoIrpj!==par.presuncaoIrpj || pp.presuncaoCsll!==par.presuncaoCsll || pp.lc224APartirDe!==par.lc224APartirDe)){
+      if(!await persistirLancamento(e,ano,mes)) return;   // congela os parâmetros de agora antes de fechar
+    }
+  }
   /* Só existe fechamento de linha que existe. Um mês nunca gravado é gravado
      primeiro — e um mês REALMENTE vazio não vira linha (5.3), então não há
      o que fechar. */
@@ -958,7 +1027,7 @@ function pedirReabertura(e,ano,mes){
     `<div style="font-size:13px;line-height:1.6">
       <p>Reabrir devolve a competência para edição e <b>fica registrado</b>: quem reabriu, quando e por quê.</p>
       ${afetadas.length?`<div class="card" style="border-left:4px solid var(--amber);margin:12px 0"><div class="body" style="font-size:12px">
-        <b>⚠️ A cadeia de saldo credor (ICMS${isReal(e)?' e IPI':''}) será afetada.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
+        <b>⚠️ ${isPresumido(e)?'A cadeia de ICMS e o IRPJ/CSLL do trimestre serão afetados':'A cadeia de saldo credor (ICMS'+(isReal(e)?' e IPI':'')+') será afetada'}.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
         <div style="margin-top:6px;font-weight:700">${afetadas.map(x=>esc(x)).join(' · ')}</div>
         <div style="margin-top:6px;color:var(--muted)">Se outra pessoa estiver trabalhando nessas competências, avise antes.</div>
       </div></div>`:''}
@@ -1006,6 +1075,8 @@ async function confirmarReabertura(ano,mes){
 function competenciasAfetadas(e,ano,mes){
   if(!isDemais(e)) return [];
   const dep=competenciasDependentes(e.lancamentos, ano, mes);
+  // 13.D — no Presumido, os fins de trimestre JÁ FECHADOS que dependem deste mês
+  if(isPresumido(e)) mesesQueDependemDe(mes, lc224Ativa(paramsDoCadastro(e),ano)).forEach(m=>{ const x=(e.lancamentos||{})[keyMes(ano,m)]; if(x&&x.fechamento&&x.fechamento.fechado) dep.push({ano,mes:m}); });
   // 13.C — no Lucro Real o IPI tem cadeia própria, apurada pelo motor
   if(isReal(e)){ const porAno={}; anosComLancamento(e.lancamentos).filter(a=>a>=ano).forEach(a=>{ porAno[a]=apurarIPIEmpresa(e,a); }); dep.push(...dependentesDeSaldo(porAno, ano, mes)); }
   const vistos=new Set();
@@ -1200,7 +1271,7 @@ function dreDemaisHTML(e,ano,comp){
   const cred=[['recycle','CRÉDITO DE ICMS',r.creditoICMS],['users','CRÉDITO DE PIS',r.creditoPIS],['box','CRÉDITO DE COFINS',r.creditoCOFINS],['card','CRÉDITO DE IPI',r.creditoIPI]];
   const rowsHTML=(arr,cls)=>arr.map(([ic,lab,val])=>`<div class="dre2-row ${cls||''}"><span class="ric">${dreIc(ic)}</span><span class="rlab">${lab}</span><span class="rval">${fmtBRL(val||0)}</span></div>`).join('');
   return `<div class="dre2">
-    <div class="dre2-hd"><h2>FECHAMENTO FISCAL</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}</div></div>
+    <div class="dre2-hd"><h2>FECHAMENTO FISCAL · ${esc(reg)}</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}</div></div>
     <div class="dre2-ym"><div class="yy">${dreIc('cal')} ${ano}</div><div class="mm">${dreIc('cal')} ${esc(per)}</div></div>
     <div class="dre2-card">
       <div class="dre2-sec"><span class="ic">${dreIc('bank')}</span><h3>IMPOSTOS</h3></div>
@@ -1210,7 +1281,7 @@ function dreDemaisHTML(e,ano,comp){
     </div>
     <div class="dre2-card dre2-va">
       <div class="cell"><span class="cir">${dreIc('trend')}</span><div><div class="k">VENDAS</div><div class="v">${fmtBRL(r.vendas)}</div></div></div>
-      <div class="cell"><span class="cir">${dreIc('pct')}</span><div><div class="k">ALÍQUOTA</div><div class="v">${fmtPct(r.aliqEfetiva)}</div></div></div>
+      <div class="cell"><span class="cir">${dreIc('pct')}</span><div><div class="k">${isPresumido(e)?'CARGA TRIBUTÁRIA':'ALÍQUOTA'}</div><div class="v">${fmtPct(r.aliqEfetiva)}</div></div></div>
     </div>
     <div class="dre2-card">
       <div class="dre2-sec"><span class="ic">${dreIc('card')}</span><h3>CRÉDITOS</h3></div>
@@ -1473,6 +1544,14 @@ function viewCadastro(){
       <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.ipiImplantComp||'')}" data-c="ipiImplantComp"></div>
     </div>
   </div></div>`:''}
+  ${isPresumido(e)?`<div class="card"><div class="head"><h3>Lucro Presumido — parâmetros do cálculo</h3><span class="pill">Congelados em cada mês salvo</span></div><div class="body">
+    <div class="hint">O <b>% de presunção</b> transforma a receita bruta na base do IRPJ e da CSLL (ex.: comércio e indústria 8% e 12%; serviços 32% e 32%). Alterar aqui vale para os meses abertos; o mês fechado mantém o percentual com que foi fechado.</div>
+    <div class="grid g4">
+      <div class="field"><label>% PRESUNÇÃO IRPJ</label><input value="${e.presuncaoIrpj!=null&&e.presuncaoIrpj!==''?(Number(e.presuncaoIrpj)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-c="presuncaoIrpj" data-pct="1" placeholder="ex.: 8"></div>
+      <div class="field"><label>% PRESUNÇÃO CSLL</label><input value="${e.presuncaoCsll!=null&&e.presuncaoCsll!==''?(Number(e.presuncaoCsll)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-c="presuncaoCsll" data-pct="1" placeholder="ex.: 12"></div>
+      <div class="field" style="grid-column:span 2"><label>LC 224/2025 — acréscimo de 10% na presunção</label><select data-c="lc224APartirDe">${opcoesLc224(e)}</select></div>
+    </div>
+  </div></div>`:''}
   <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">
     <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
     <div id="cadPdfStatus" style="margin-top:10px;font-size:12px;color:#64748b"></div>
@@ -1653,7 +1732,7 @@ function showRawCad(txt){ confirmModal('Texto extraído do PDF', txt.slice(0,150
 function normCnpj(s){ return String(s||'').replace(/\D/g,''); }
 function cnpjRaiz(s){ return normCnpj(s).slice(0,8); }            // 8 primeiros dígitos = matriz+filiais do mesmo grupo
 function cnpjFilial(s){ const d=normCnpj(s); return d.length>=12?d.slice(8,12):''; }   // sufixo 0001/0002...
-const ACUM_FIELDS=['receita','compras','outrasDespesas2','outrasDespesas3','creditoICMSmes','vendasReceita','icmsDebito','icmsDebitoRemessas','creditoIcmsRemDevol','devolucao'];
+const ACUM_FIELDS=['receita','compras','outrasDespesas2','outrasDespesas3','creditoICMSmes','vendasReceita','icmsDebito','icmsDebitoRemessas','creditoIcmsRemDevol','devolucao','icmsDevolVenda'];
 // Acumula por CNPJ da mesma raiz (matriz + filiais): guarda snapshot por filial e recalcula o campo = SOMA de todas as filiais
 function aplicarGrupo(l,o,campos){
   l.grupo=l.grupo||{}; const g=(l.grupo[o.tipo]=l.grupo[o.tipo]||{});
@@ -1720,6 +1799,7 @@ function parseAcumulador(pages){
   o.creditoICMSmes=Math.max(0,icmsEnt-icmsRemDevEnt);   // crédito ICMS operacional do mês (entradas − remessas/devolução)
   o.creditoIcmsRemDevol=icmsRemDevEnt;                   // crédito ICMS de remessas/retornos + devolução de venda
   o.devolucao=devolVenda;
+  o.icmsDevolVenda=g('E:DEVOLVENDA').i;   // 13.D — ICMS só das devoluções de venda (base de PIS/COFINS do Presumido, Tema 69)
   return o;
 }
 function parseEFDPisCofins(t){

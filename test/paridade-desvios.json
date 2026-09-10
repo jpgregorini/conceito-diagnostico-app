@@ -830,6 +830,62 @@
         {
           "nome": "apuracaoIPIComRascunho",
           "motivo": "13.C — IPI do Lançamento acompanhando o que está sendo digitado, sem gravar"
+        },
+        {
+          "nome": "receitaBrutaPresumido",
+          "motivo": "13.D — base do Presumido: faturamento menos IPI e ICMS-ST destacados nas vendas"
+        },
+        {
+          "nome": "basePisCofins",
+          "motivo": "13.D — Tema 69: PIS/COFINS sem o ICMS próprio das vendas, líquido das devoluções"
+        },
+        {
+          "nome": "excessosLC224",
+          "motivo": "13.D — LC 224/2025 e IN RFB 2.306 art. 15: excesso de cada trimestre sobre o acumulado do ano (§ 4º e § 5º, I-a, II-a, III)"
+        },
+        {
+          "nome": "lc224AnoInicial",
+          "motivo": "13.D — ano a partir do qual a LC 224 vale para a empresa (liminar desliga; nunca antes de 2027)"
+        },
+        {
+          "nome": "lc224Ativa",
+          "motivo": "13.D — a LC 224 vale neste ano?"
+        },
+        {
+          "nome": "paramsDoCadastro",
+          "motivo": "13.D — presunção de IRPJ/CSLL e LC 224 vigentes no Cadastro"
+        },
+        {
+          "nome": "paramsDoLancamento",
+          "motivo": "13.D — mês fechado usa os parâmetros congelados nele; alterar o Cadastro não reescreve o passado"
+        },
+        {
+          "nome": "calcularAnoPresumido",
+          "motivo": "13.D — PIS, COFINS, IRPJ e CSLL do Presumido nos 12 meses; adicional e LC 224 no último mês do trimestre"
+        },
+        {
+          "nome": "mesesQueTravamFechamento",
+          "motivo": "13.D — fim de trimestre só fecha com os meses de que depende fechados"
+        },
+        {
+          "nome": "mesesQueDependemDe",
+          "motivo": "13.D — aviso de reabertura: fins de trimestre que dependem do mês reaberto"
+        },
+        {
+          "nome": "presumidoDoAno",
+          "motivo": "13.D — ponte entre os lançamentos do app e a calculadora pura"
+        },
+        {
+          "nome": "drPresumidoResumo",
+          "motivo": "13.D — linhas, total e carga calculada do Lançamento do Presumido, com rascunho e ajuste manual"
+        },
+        {
+          "nome": "drPresumidoTabela",
+          "motivo": "13.D — tabela Imposto | Base | Alíquota | Valor do Presumido, no lugar da tabela pela carga digitada"
+        },
+        {
+          "nome": "opcoesLc224",
+          "motivo": "13.D — select do Cadastro: padrão, ano a partir do qual aplicar, ou não aplicar (liminar)"
         }
       ],
       "funcoesRemovidas": [],

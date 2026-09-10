@@ -46,6 +46,11 @@ const G_DATA_ICMS = ro([
 ]);
 // FASE 13 — regime da empresa e da aba (Lucro Presumido × Lucro Real).
 const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navDoRegime', 'regimeDaNavId']);
+// FASE 13 — calculadora do Lucro Presumido.
+const G_DATA_PRESUMIDO = ro([
+  'PRESUMIDO', 'receitaBrutaPresumido', 'basePisCofins', 'excessosLC224', 'lc224AnoInicial', 'lc224Ativa',
+  'paramsDoCadastro', 'paramsDoLancamento', 'calcularAnoPresumido', 'mesesQueTravamFechamento', 'mesesQueDependemDe',
+]);
 // Consulta de CNPJ: saiu do app.js, que continua sendo quem chama.
 const G_DATA_CNPJ = ro(['buscarCNPJ', 'fmtCnpj14', 'cnpjDvOk', 'limparCacheCNPJ']);
 const G_DATA_REPO = ro([
@@ -69,7 +74,7 @@ const G_ADMIN_IMPORTAR = ro([
   'confirmarImportacao', 'limparImportacao',
 ]);
 const G_DATA = {
-  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
+  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_PRESUMIDO, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
   ...G_DATA_REPO, ...G_DATA_IMPORTACAO, ...G_ADMIN_IMPORTAR,
 };
 const G_AUTH_UI = ro([
@@ -151,6 +156,11 @@ export default [
     // FASE 13 — o motor só conhece a chave 'AAAA-MM' do mapper.
     files: ['src/data/apuracao.js'],
     languageOptions: { globals: { ...G_DATA_MAPPER } },
+  },
+  {
+    // FASE 13 — só usa anosComLancamento do motor.
+    files: ['src/data/presumido.js'],
+    languageOptions: { globals: { ...G_DATA_APURACAO } },
   },
   {
     // FASE 06 — usa compDeChave para ler a chave 'AAAA-MM'; nada além disso.
