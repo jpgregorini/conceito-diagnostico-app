@@ -954,7 +954,11 @@
         { "nome": "separarFilialNosMesesAbertos", "motivo": "14 — filial à mão separa a parte dela nos meses abertos já importados" },
         { "nome": "filialTemValor", "motivo": "14 — só filial sem valor pode ser removida" },
         { "nome": "incluirFilialDaTela", "motivo": "14 — botão Incluir filial do Cadastro" },
-        { "nome": "removerFilialDaTela", "motivo": "14 — botão de remover filial sem valores" }
+        { "nome": "removerFilialDaTela", "motivo": "14 — botão de remover filial sem valores" },
+        { "nome": "seletorEstab", "motivo": "14 — dropdown de CNPJ (Matriz, filiais, Ver todas) ao lado de cada imposto no Lançamento" }
+      ],
+      "funcoesAdicionadasRevogadas": [
+        { "nome": "apuracaoIPIComRascunho", "motivo": "14 — a apuração de IPI da tela passou a ser do CNPJ escolhido (apuracaoEstabComRascunho)" }
       ],
       "funcoesRemovidas": [],
       "onclickDelta": 0,
