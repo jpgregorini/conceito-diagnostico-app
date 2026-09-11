@@ -51,8 +51,8 @@ const FONTES_APP = [
   'src/data/icms.js',
   // FASE 13 — regime da empresa e da aba. Não depende de nada; o app.js lê.
   'src/data/regimes.js',
-  // FASE 13 — calculadora do Lucro Presumido (usa anosComLancamento do motor).
-  'src/data/presumido.js',
+  // FASE 14 — Lucro Presumido: leitura do Resumo dos Impostos (substituiu a calculadora da fase 13).
+  'src/data/resumo-impostos.js',
   // FASE 13 — filiais do Lucro Real (usa o motor de saldo).
   'src/data/filiais.js',
   // Consulta de CNPJ. Não depende de nada e nada depende dela além do

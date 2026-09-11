@@ -148,8 +148,6 @@ async function persistirCompetencias(e, comps){
 }
 async function gravarUmaCompetencia(e, ano, mes){
   const l = (e.lancamentos||{})[keyMes(ano,mes)];
-  // 13.D — o Presumido congela no lançamento os parâmetros com que ele foi calculado
-  if(l && isPresumido(e) && !(l.fechamento&&l.fechamento.fechado)) l.presumidoParams=paramsDoCadastro(e);
   const salvo = await salvarLancamento(e, ano, mes, l);
   if(salvo && l){ l._id = salvo._id; l._versao = salvo._versao; }
 }
@@ -565,7 +563,7 @@ function origemAliquotas(l){
 }
 function drCalc(e,l,ano,mes){
   const receita=Number(l.receita)||0;
-  // Apuração de ICMS — antes dos impostos: no Lucro Presumido o ICMS do total é o ICMS A RECOLHER (13.D)
+  // Apuração de ICMS (painel, cadeia de saldo e DRE). No Presumido o ICMS do total vem do Resumo dos Impostos (14)
   const creditoICMSmes=Number(l.creditoICMSmes)||0, creditoIcmsRemDevol=Number(l.creditoIcmsRemDevol)||0;
   const icmsDebito=Number(l.icmsDebito)||0, icmsDebitoRemessas=Number(l.icmsDebitoRemessas)||0;
   const outrosCreditosICMS=Number(l.outrosCreditosICMS)||0, outrosDebitosICMS=Number(l.outrosDebitosICMS)||0;   // ajustes manuais (fora do acumulador)
@@ -575,12 +573,11 @@ function drCalc(e,l,ano,mes){
   const saldoICMS=icmsSaldoAnt+creditoICMStotal-icmsDebitoTotal;     // saldo ant. + créditos − débitos
   const creditoICMS=saldoICMS>0?saldoICMS:0;                          // 13.B: ICMS a transportar nunca é negativo
   const icmsRecolher=saldoICMS<0?-saldoICMS:0;                         // 13.B: o que falta é ICMS a recolher do mês
-  // 13.D — Lucro Presumido: impostos pela calculadora (src/data/presumido.js). Lucro Real: pela carga digitada, como sempre.
-  const presumido=isPresumido(e) && ano!=null && mes!=null;
-  const pres=presumido?presumidoDoAno(e,ano)[mes]:null;
+  // 14 — Lucro Presumido: impostos do Resumo dos Impostos importado (src/data/resumo-impostos.js). Lucro Real: pela carga digitada, como sempre.
+  const presumido=isPresumido(e);
   let carga=presumido?null:(Number(l.cargaTributaria)||0);
   const impCalc=presumido?{linhas:[],total:0,base:0,somaAliq:0}:impostosCalc(receita, carga, tributosDoLancamento(l));
-  const impMap=presumido?{pis:pres.pis,cofins:pres.cofins,irpj:pres.irpj,csll:pres.csll,icms:icmsRecolher}:{}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
+  const impMap=presumido?valoresDoResumo(l):{}; impCalc.linhas.forEach(x=>{ const k=DR_IMP_KEYS[x.nome.toUpperCase()]; if(k)impMap[k]=x.valor; });
   const val=k=>{ const m=Number(l[k]); if(m)return m; return impMap[k]||0; };
   const iss=val('iss'),icms=val('icms'),ipi=val('ipi'),cofins=val('cofins'),pis=val('pis'),csll=val('csll'),irpj=val('irpj');
   const totalImpostos=iss+icms+ipi+cofins+pis+csll+irpj;
@@ -595,7 +592,7 @@ function drCalc(e,l,ano,mes){
   const creditoPIS=valorEstab(l,TODOS_ESTABS,'creditoPIS',cnpjsFil), creditoCOFINS=valorEstab(l,TODOS_ESTABS,'creditoCOFINS',cnpjsFil), creditoIPI=valorEstab(l,TODOS_ESTABS,'creditoIPI',cnpjsFil);
   const cbs=creditoPIS+creditoCOFINS;
   const aluguel=Number(l.aluguel)||0, distribuicaoLucros=Number(l.distribuicaoLucros)||0, outrasDespesas2=Number(l.outrasDespesas2)||0, outrasDespesas3=Number(l.outrasDespesas3)||0;
-  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,icmsRecolher,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base,presumido:pres};
+  return {receita,vendas:receita,carga,impCalc,iss,icms,ipi,cofins,pis,csll,irpj,totalImpostos,folha,outras,aluguel,distribuicaoLucros,outrasDespesas2,outrasDespesas3,compras,totalDespesas,lucro,aliqEfetiva,creditoICMS,icmsRecolher,creditoICMSmes,creditoIcmsRemDevol,creditoICMStotal,outrosCreditosICMS,outrosDebitosICMS,icmsDebito,icmsDebitoRemessas,icmsDebitoTotal,icmsSaldoAnt,temApurICMS:!!l.temApurICMS,creditoPIS,creditoCOFINS,creditoIPI,cbs,base:impCalc.base};
 }
 // Agrega mês OU trimestre (soma dos 3 meses)
 function drCalcComp(e,ano,comp){
@@ -644,52 +641,28 @@ function toggleFechamentoComp(){
   const e=getEmp(); if(!e||compIsTri(state.comp))return;
   alternarFechamento(e, state.ano, compMonths(state.comp)[0]);
 }
-/* --------- 13.D: Lucro Presumido ---------
- * A regra está em src/data/presumido.js, pura e testada. Aqui fica só de onde
- * vêm os 12 meses do ano e os parâmetros de cada um (congelados se fechado).
- * `emp` pode ser a visão com o rascunho do Lançamento (`empresaComRascunho`). */
-function presumidoDoAno(emp,ano){
-  const lancs=[], params=[];
-  for(let m=0;m<12;m++){ const l=(emp.lancamentos||{})[keyMes(ano,m)]||{}; lancs.push(l); params.push(paramsDoLancamento(l,emp)); }
-  return calcularAnoPresumido(lancs, params, ano);
-}
-function drPresumidoResumo(e,l,mes){
-  const emp=empresaComRascunho(e,state.ano);
-  const p=presumidoDoAno(emp,state.ano)[mes];
-  const apur=apuracaoComRascunho(e,state.ano)[mes];
-  const par=paramsDoLancamento(l,e);
-  const man=k=>!!Number(l[k]);   // mesmo critério do val() de drCalc e do fim de trimestre: digitado diferente de zero vale
-  const linha=(nome,k,base,aliq,calculado)=>({nome, base, aliq, valor: man(k)?Number(l[k]):calculado, manual: man(k)});
-  const rotTri=p.fimTrimestre?' (trimestre)':' (estimativa do mês)';
-  const rows=[
-    linha('PIS','pis',p.basePisCofins,PRESUMIDO.pis,p.pis),
-    linha('COFINS','cofins',p.basePisCofins,PRESUMIDO.cofins,p.cofins),
-    linha('IRPJ'+rotTri,'irpj',p.baseIrpj,PRESUMIDO.irpj,p.irpj),
-    linha('CSLL'+rotTri,'csll',p.baseCsll,PRESUMIDO.csll,p.csll),
-    linha('ICMS (a recolher da apuração)','icms',null,null,apur.icmsRecolher||0),
-    linha('ISS (informado)','iss',null,null,0),
-    linha('IPI (informado)','ipi',null,null,0),
-  ];
-  const total=rows.reduce((a,b)=>a+b.valor,0); const receita=Number(l.receita)||0;
-  return {p, par, rows, total, carga: receita>0?total/receita:0};
-}
-function drPresumidoTabela(e,l,mes){
-  const r=drPresumidoResumo(e,l,mes), p=r.p, par=r.par;
-  return `<table class="tbl"><thead><tr><th style="text-align:left">Imposto</th><th>Base</th><th>Alíquota</th><th>Valor</th></tr></thead><tbody>
-    ${r.rows.map(x=>`<tr><td style="text-align:left">${esc(x.nome)}${x.manual?' <span class="badge prej">manual</span>':''}</td><td>${x.base==null?'—':fmtBRL(x.base)}</td><td>${x.aliq==null?'—':fmtPct(x.aliq)}</td><td>${fmtBRL(x.valor)}</td></tr>`).join('')}
-    <tr class="total"><td style="text-align:left">TOTAL DE IMPOSTOS · CARGA</td><td></td><td>${fmtPct(r.carga)}</td><td>${fmtBRL(r.total)}</td></tr>
-  </tbody></table>
-  <div class="hint" style="margin-top:10px">Presunção: IRPJ <b>${fmtPct(par.presuncaoIrpj)}</b> · CSLL <b>${fmtPct(par.presuncaoCsll)}</b> (Cadastro). PIS/COFINS sobre a receita bruta sem o ICMS das vendas, líquido das devoluções.
-    ${p.fimTrimestre?`Último mês do trimestre: IRPJ e CSLL = total do trimestre − meses anteriores${p.adicional?` · adicional do IRPJ <b>${fmtBRL(p.adicional)}</b>`:''}${p.excessoLc224?` · LC 224: acréscimo de 10% na presunção sobre <b>${fmtBRL(p.excessoLc224)}</b>`:''}.`:'IRPJ e CSLL são trimestrais: este mês mostra a estimativa; o adicional e a LC 224 entram no último mês do trimestre.'}
-    LC 224/2025: ${par.lc224APartirDe==null?'<b>não aplicada</b>':'a partir de <b>'+par.lc224APartirDe+'</b>'}.
-    ${(!par.presuncaoIrpj||!par.presuncaoCsll)?'<br><b>⚠️ Informe o % de presunção de IRPJ e CSLL no Cadastro.</b>':''}</div>`;
-}
-function opcoesLc224(e){
-  const v=e.lc224APartirDe==null?'':String(e.lc224APartirDe); const y=new Date().getFullYear();
-  const padrao=lc224AnoInicial(Object.assign({},e,{lc224APartirDe:''}));
-  const anos=[]; for(let a=PRESUMIDO.lc224.anoMinimo;a<=Math.max(y,padrao)+3;a++)anos.push(a);
-  return [['','Padrão — a partir de '+padrao+' (ano seguinte ao 1º lançamento)'],...anos.map(a=>[String(a),'Aplicar a partir de '+a]),['nao','Não aplicar (liminar)']]
-    .map(([val,lab])=>`<option value="${val}" ${v===val?'selected':''}>${esc(lab)}</option>`).join('');
+/* --------- 14: Lucro Presumido — tabela do Resumo dos Impostos ---------
+ * A mesma do relatório do Domínio, importado na aba Importar PDF (a regra de
+ * leitura está em src/data/resumo-impostos.js). O que entra no total é o
+ * "Imposto a recolher"; o ajuste manual sobrescreve, como em drCalc. */
+function drResumoImpostosTabela(e,l,mes){
+  const ri=l.resumoImpostos||{}, man=k=>!!Number(l[k]), cel=x=>x==null?'':fmtNum(x);
+  const tabela=(titulo,impostos,cols,dados)=>{
+    const rec=k=>man(k)?Number(l[k]):(Number((dados[k]||{}).impostoRecolher)||0);
+    const tot=c=>impostos.reduce((s,[k])=>s+(c==='impostoRecolher'?rec(k):(Number((dados[k]||{})[c])||0)),0);
+    return `<div class="sechead">${titulo}</div><div class="scroll"><table class="tbl"><thead><tr><th style="text-align:left">Imposto</th>${cols.map(([,lab])=>`<th>${lab}</th>`).join('')}</tr></thead><tbody>
+      ${impostos.map(([k,nome])=>`<tr><td style="text-align:left">${nome}${man(k)?' <span class="badge prej">manual</span>':''}</td>${cols.map(([c])=>`<td>${c==='impostoRecolher'?fmtNum(rec(k)):cel((dados[k]||{})[c])}</td>`).join('')}</tr>`).join('')}
+      <tr class="total"><td style="text-align:left">Total competência</td>${cols.map(([c])=>`<td>${['impostoRecolher','impostoDiferido','saldoCredor'].indexOf(c)>=0?fmtNum(tot(c)):''}</td>`).join('')}</tr>
+    </tbody></table></div>`; };
+  const v=valoresDoResumo(l), receita=Number(l.receita)||0;
+  const totalGeral=[...RESUMO_LANCADOS,...RESUMO_CALCULADOS].reduce((s,[k])=>s+(man(k)?Number(l[k]):v[k]),0);
+  const apur=apuracaoComRascunho(e,state.ano)[mes]; const icmsRel=((ri.lancados||{}).icms||{}).impostoRecolher;
+  const diverge=icmsRel!=null && Math.abs((Number(icmsRel)||0)-(apur.icmsRecolher||0))>0.01;
+  return (ri.lancados||ri.calculados?'':`<div class="hint" style="border-left-color:#d97706;color:#92400e;background:#fffbeb">⚠️ Nenhum <b>Resumo dos Impostos</b> importado para este mês. Importe o PDF do Domínio na aba <b>Importar PDF</b>; até lá os impostos ficam zerados (ou com o ajuste manual).</div>`)
+    +tabela('Resumo dos impostos lançados',RESUMO_LANCADOS,COLUNAS_LANCADOS,ri.lancados||{})
+    +tabela('Resumo dos impostos calculados',RESUMO_CALCULADOS,COLUNAS_CALCULADOS,ri.calculados||{})
+    +`<table class="tbl" style="margin-top:8px"><tbody><tr class="total"><td style="text-align:left">TOTAL GERAL (IMPOSTO A RECOLHER) · CARGA</td><td>${fmtPct(receita>0?totalGeral/receita:0)}</td><td>${fmtBRL(totalGeral)}</td></tr></tbody></table>`
+    +(diverge?`<div class="hint" style="margin-top:10px;border-left-color:#d97706;color:#92400e;background:#fffbeb">⚠️ O ICMS a recolher do relatório (<b>${fmtBRL(icmsRel)}</b>) é diferente da apuração do app (<b>${fmtBRL(apur.icmsRecolher||0)}</b>). O total usa o do relatório; confira os créditos e débitos de ICMS abaixo.</div>`:'');
 }
 function drImpostosTabela(e,l){
   const impCalc=impostosCalc(Number(l.receita)||0, Number(l.cargaTributaria)||0, tributosDoLancamento(l));
@@ -711,24 +684,23 @@ function viewDemaisLancamento(){
   const l=lancParaTela(e,state.ano,mesAtual);
   const apIpi=isReal(e)?apuracaoEstabComRascunho(e,state.ano,mesAtual,'ipi'):null;   // 13.C/14 — do CNPJ escolhido na linha do IPI
   const fechado=compFechado(e,state.ano,state.comp); const ro=fechado?'disabled':''; const oninp=fechado?'':'oninput="drRecalc()"';
-  const lp=isPresumido(e); const resLP=lp?drPresumidoResumo(e,l,mesAtual):null;   // 13.D
+  const lp=isPresumido(e);
   const cnpjsFil=isReal(e)?(e.filiais||[]).map(f=>f.cnpj):[]; const apE=apuracaoEstabComRascunho(e,state.ano,mesAtual,'icms');   // 13.E/14
   /* 14 — campo de um imposto no CNPJ escolhido na linha dele. "Ver todas" mostra a soma SEM data-k: só leitura, nada é gravado. */
   const campoEstab=(imp,k,lab,ph)=>{ const est=estabAtivo(e,imp), v=valorEstab(l,est,k,cnpjsFil); return `<div class="field"><label>${lab}</label><input value="${v?fmtNum(v):''}" ${est===TODOS_ESTABS?'disabled title="Soma de todos os CNPJs — escolha um CNPJ para editar"':`data-k="${est?'fil:'+est+':'+k:k}" data-money="1" ${ph?`placeholder="${ph}"`:''} ${oninp} ${ro}`}></div>`; };
   const tituloGrupo=t=>`<div style="font-size:13px;font-weight:800;color:#0f172a;letter-spacing:.3px;display:flex;align-items:center;gap:8px">${t}</div>`;
   return drCompSelector()+drFechamentoBar(e)+
   (fechado?`<div class="card" style="border-left:4px solid var(--green)"><div class="body" style="color:#0f766e;font-weight:600">🔒 Competência <b>FECHADA</b> — somente leitura. Os valores não podem ser alterados. ${can('reabrir')?'Use <b>↺ Reabrir</b> acima para editar.':'Para editar, peça a reabertura a um <b>administrador</b>.'}</div></div>`
-   :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. ${lp?'Informe a Receita — PIS, COFINS, IRPJ e CSLL são calculados pelo Presumido e o ICMS vem da apuração. ISS e IPI são informados. A <b>carga tributária é calculada</b> (total de impostos ÷ faturamento).':'Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos.'} Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
+   :`<div class="hint">Regime: <b>${esc(e.regimeFiscal||'Lucro Real/Presumido')}</b>. ${lp?'Informe a Receita. Os impostos vêm do <b>Resumo dos Impostos</b> do Domínio, importado na aba Importar PDF. A <b>carga tributária é calculada</b> (total de impostos ÷ faturamento).':'Informe a Receita e o <b>% de carga tributária</b> — os impostos calculam sozinhos.'} Você pode sobrescrever qualquer imposto no ajuste manual.</div>`)+`
   <form id="drForm" onsubmit="return false">
   <div class="card"><div class="head"><h3>Faturamento & Carga Tributária</h3>${lp?'<span class="pill" style="margin-left:auto">Lucro Presumido — carga calculada</span>':`<button class="btn out sm" type="button" style="margin-left:auto" onclick="openImpostosCadastro()">${can('tributos')?'⚙ Cadastrar impostos / alíquotas':'⚙ Ver impostos / alíquotas'}</button>`}</div><div class="body">
     <div class="grid g4">
       <div class="field"><label>RECEITA (faturamento)</label><input value="${fmtNum(l.receita)}" data-k="receita" data-money="1" ${oninp} ${ro}></div>
-      ${lp?`<div class="field"><label>% CARGA TRIBUTÁRIA (calculada)</label><input id="drCarga" value="${fmtPct(resLP.carga)}" readonly title="Total de impostos ÷ faturamento × 100"></div>
-      ${[['ipiVendas','IPI DESTACADO NAS VENDAS'],['icmsStVendas','ICMS-ST NAS VENDAS'],['icmsDevolVenda','ICMS DAS DEVOLUÇÕES DE VENDA']].map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" ${oninp} ${ro}></div>`).join('')}`
+      ${lp?`<div class="field"><label>% CARGA TRIBUTÁRIA (calculada)</label><input id="drCarga" value="${fmtPct(drCalc(e,l,state.ano,mesAtual).aliqEfetiva)}" readonly title="Total de impostos ÷ faturamento × 100"></div>`
       :`<div class="field"><label>% CARGA TRIBUTÁRIA</label><input value="${l.cargaTributaria!=null?(Number(l.cargaTributaria)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-k="cargaTributaria" data-pct="1" placeholder="ex.: 0,33" ${oninp} ${ro}></div>`}
     </div>
   </div></div>
-  <div class="card"><div class="head"><h3>${lp?'Impostos (calculados pelo Lucro Presumido)':'Impostos (pela carga tributária)'}</h3></div><div class="body"><div id="drImpostos">${lp?drPresumidoTabela(e,l,mesAtual):drImpostosTabela(e,l)}</div>
+  <div class="card"><div class="head"><h3>${lp?'Impostos — Resumo dos Impostos (Domínio)':'Impostos (pela carga tributária)'}</h3></div><div class="body"><div id="drImpostos">${lp?drResumoImpostosTabela(e,l,mesAtual):drImpostosTabela(e,l)}</div>
     <div class="sechead">Ajuste manual (opcional — sobrescreve o cálculo)</div>
     <div class="grid g4">${DR_IMPOSTOS7.map(([k,lab])=>`<div class="field"><label>${lab}</label><input value="${l[k]?fmtNum(l[k]):''}" data-k="${k}" data-money="1" placeholder="auto" ${oninp} ${ro}></div>`).join('')}</div>
   </div></div>
@@ -858,8 +830,8 @@ function drSetCampo(l,k,v){
 }
 function drRecalc(){ const e=getEmp(); if(!e)return; const mes=compMonths(state.comp)[0]; const l=rascunhoDe(e,state.ano,mes); markDirty();
   document.querySelectorAll('#drForm [data-k]').forEach(el=>{ const k=el.dataset.k; if(el.dataset.pct)l[k]=(parseNum(el.value)||0)/100; else if(el.dataset.money)drSetCampo(l,k,parseNum(el.value)); });
-  const box=$('#drImpostos'); if(box)box.innerHTML=isPresumido(e)?drPresumidoTabela(e,l,mes):drImpostosTabela(e,l);
-  const cg=$('#drCarga'); if(cg)cg.value=fmtPct(drPresumidoResumo(e,l,mes).carga); const cf=isReal(e)?(e.filiais||[]).map(f=>f.cnpj):[]; const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL(valorEstab(l,TODOS_ESTABS,'creditoPIS',cf)+valorEstab(l,TODOS_ESTABS,'creditoCOFINS',cf));
+  const box=$('#drImpostos'); if(box)box.innerHTML=isPresumido(e)?drResumoImpostosTabela(e,l,mes):drImpostosTabela(e,l);
+  const cg=$('#drCarga'); if(cg)cg.value=fmtPct(drCalc(e,l,state.ano,mes).aliqEfetiva); const cf=isReal(e)?(e.filiais||[]).map(f=>f.cnpj):[]; const cbs=$('#drCbs'); if(cbs)cbs.textContent=fmtBRL(valorEstab(l,TODOS_ESTABS,'creditoPIS',cf)+valorEstab(l,TODOS_ESTABS,'creditoCOFINS',cf));
   const apE=apuracaoEstabComRascunho(e,state.ano,mes,'icms');   // 13.E/14 — CNPJ escolhido na linha do ICMS
   [['#drIcmsAnt','saldoAnt'],['#drIcmsCred','credito'],['#drIcmsDeb','debito'],['#drIcmsTransp','transportar'],['#drIcmsRecolher','recolher']].forEach(([s,f])=>{ const x=$(s); if(x)x.value=fmtNum(apE[f]||0); });
   if(isReal(e)){ const ai=apuracaoEstabComRascunho(e,state.ano,mes,'ipi'); [['#drIpiAnt','saldoAnt'],['#drIpiCred','credito'],['#drIpiDeb','debito'],['#drIpiTransp','transportar'],['#drIpiRecolher','recolher']].forEach(([s,f])=>{ const x=$(s); if(x)x.value=fmtNum(ai[f]||0); }); } }
@@ -1039,18 +1011,6 @@ function alternarFechamento(e, ano, mes){
 
 async function fecharDaTela(e,ano,mes){
   const l=getLanc(e,ano,mes);
-  /* 13.D — Presumido: o IRPJ/CSLL do fim do trimestre depende dos meses
-     anteriores (e, com a LC 224, do ano todo). Fechar antes deles deixaria o
-     número fechado mudar depois. Mês sem lançamento não trava. */
-  if(isPresumido(e)){
-    const par=paramsDoCadastro(e);
-    const abertos=mesesQueTravamFechamento(mes, lc224Ativa(par,ano)).filter(m=>{ const x=(e.lancamentos||{})[keyMes(ano,m)]; return x && x._id && !(x.fechamento&&x.fechamento.fechado); });
-    if(abertos.length){ toast('Feche antes '+abertos.map(m=>MESES_ABR[m]).join(', ')+'/'+ano+': o IRPJ e a CSLL do trimestre dependem desses meses.','err'); return; }
-    const pp=l.presumidoParams||{};
-    if(l._id && (pp.presuncaoIrpj!==par.presuncaoIrpj || pp.presuncaoCsll!==par.presuncaoCsll || pp.lc224APartirDe!==par.lc224APartirDe)){
-      if(!await persistirLancamento(e,ano,mes)) return;   // congela os parâmetros de agora antes de fechar
-    }
-  }
   /* Só existe fechamento de linha que existe. Um mês nunca gravado é gravado
      primeiro — e um mês REALMENTE vazio não vira linha (5.3), então não há
      o que fechar. */
@@ -1082,7 +1042,7 @@ function pedirReabertura(e,ano,mes){
     `<div style="font-size:13px;line-height:1.6">
       <p>Reabrir devolve a competência para edição e <b>fica registrado</b>: quem reabriu, quando e por quê.</p>
       ${afetadas.length?`<div class="card" style="border-left:4px solid var(--amber);margin:12px 0"><div class="body" style="font-size:12px">
-        <b>⚠️ ${isPresumido(e)?'A cadeia de ICMS e o IRPJ/CSLL do trimestre serão afetados':'A cadeia de saldo credor (ICMS'+(isReal(e)?' e IPI':'')+') será afetada'}.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
+        <b>⚠️ ${'A cadeia de saldo credor (ICMS'+(isReal(e)?' e IPI':'')+') será afetada'}.</b> O saldo credor só passa de um mês para o outro quando o anterior está fechado. Reabrir este mês muda o saldo anterior de:
         <div style="margin-top:6px;font-weight:700">${afetadas.map(x=>esc(x)).join(' · ')}</div>
         <div style="margin-top:6px;color:var(--muted)">Se outra pessoa estiver trabalhando nessas competências, avise antes.</div>
       </div></div>`:''}
@@ -1130,8 +1090,6 @@ async function confirmarReabertura(ano,mes){
 function competenciasAfetadas(e,ano,mes){
   if(!isDemais(e)) return [];
   const dep=competenciasDependentes(e.lancamentos, ano, mes);
-  // 13.D — no Presumido, os fins de trimestre JÁ FECHADOS que dependem deste mês
-  if(isPresumido(e)) mesesQueDependemDe(mes, lc224Ativa(paramsDoCadastro(e),ano)).forEach(m=>{ const x=(e.lancamentos||{})[keyMes(ano,m)]; if(x&&x.fechamento&&x.fechamento.fechado) dep.push({ano,mes:m}); });
   // 13.C — no Lucro Real o IPI tem cadeia própria, apurada pelo motor
   if(isReal(e)){ const porAno={}; anosComLancamento(e.lancamentos).filter(a=>a>=ano).forEach(a=>{ porAno[a]=apurarIPIEmpresa(e,a); }); dep.push(...dependentesDeSaldo(porAno, ano, mes));
     (e.filiais||[]).forEach(f=>[apurarICMSFilialEmpresa,apurarIPIFilialEmpresa].forEach(apurar=>{ const pa={}; anosComLancamento(e.lancamentos).filter(a=>a>=ano).forEach(a=>{ pa[a]=apurar(e,a,f.cnpj); }); dep.push(...dependentesDeSaldo(pa, ano, mes)); }));   // 13.E/14 — cadeias de ICMS e IPI de cada filial
@@ -1635,14 +1593,6 @@ function viewCadastro(){
     ${(e.filiais||[]).length?`<div class="grid g4">${e.filiais.map((f,i)=>`<div class="field"><label>Filial ${esc(fmtCnpj14(f.cnpj))}${filialTemValor(e.lancamentos,f.cnpj)?'':` <button class="btn danger sm" type="button" data-act="removerFilial" data-cnpj="${esc(f.cnpj)}" title="Remover filial sem valores">✕</button>`}</label><input value="${esc(f.apelido||'')}" data-fil="${i}" placeholder="Apelido (ex.: Loja Centro)" maxlength="200"></div>`).join('')}</div>`:'<div style="color:#64748b;font-size:12px">Nenhuma filial cadastrada ainda.</div>'}
     <div class="rowsplit" style="margin-top:10px"><div class="field"><label>Incluir filial à mão (CNPJ)</label><input id="novaFilialCnpj" placeholder="00.000.000/0000-00" maxlength="18"></div><button class="btn out sm" type="button" data-act="incluirFilial" style="align-self:flex-end">+ Incluir filial</button></div>
   </div></div>`:''}
-  ${isPresumido(e)?`<div class="card"><div class="head"><h3>Lucro Presumido — parâmetros do cálculo</h3><span class="pill">Congelados em cada mês salvo</span></div><div class="body">
-    <div class="hint">O <b>% de presunção</b> transforma a receita bruta na base do IRPJ e da CSLL (ex.: comércio e indústria 8% e 12%; serviços 32% e 32%). Alterar aqui vale para os meses abertos; o mês fechado mantém o percentual com que foi fechado.</div>
-    <div class="grid g4">
-      <div class="field"><label>% PRESUNÇÃO IRPJ</label><input value="${e.presuncaoIrpj!=null&&e.presuncaoIrpj!==''?(Number(e.presuncaoIrpj)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-c="presuncaoIrpj" data-pct="1" placeholder="ex.: 8"></div>
-      <div class="field"><label>% PRESUNÇÃO CSLL</label><input value="${e.presuncaoCsll!=null&&e.presuncaoCsll!==''?(Number(e.presuncaoCsll)*100).toLocaleString('pt-BR',{maximumFractionDigits:4}):''}" data-c="presuncaoCsll" data-pct="1" placeholder="ex.: 12"></div>
-      <div class="field" style="grid-column:span 2"><label>LC 224/2025 — acréscimo de 10% na presunção</label><select data-c="lc224APartirDe">${opcoesLc224(e)}</select></div>
-    </div>
-  </div></div>`:''}
   <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">
     <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
     <div id="cadPdfStatus" style="margin-top:10px;font-size:12px;color:#64748b"></div>
@@ -1849,7 +1799,7 @@ function showRawCad(txt){ confirmModal('Texto extraído do PDF', txt.slice(0,150
 function normCnpj(s){ return String(s||'').replace(/\D/g,''); }
 function cnpjRaiz(s){ return normCnpj(s).slice(0,8); }            // 8 primeiros dígitos = matriz+filiais do mesmo grupo
 function cnpjFilial(s){ const d=normCnpj(s); return d.length>=12?d.slice(8,12):''; }   // sufixo 0001/0002...
-const ACUM_FIELDS=['receita','compras','outrasDespesas2','outrasDespesas3','creditoICMSmes','vendasReceita','icmsDebito','icmsDebitoRemessas','creditoIcmsRemDevol','devolucao','icmsDevolVenda'];
+const ACUM_FIELDS=['receita','compras','outrasDespesas2','outrasDespesas3','creditoICMSmes','vendasReceita','icmsDebito','icmsDebitoRemessas','creditoIcmsRemDevol','devolucao'];
 // Acumula por CNPJ da mesma raiz (matriz + filiais): guarda snapshot por filial e recalcula o campo = SOMA de todas as filiais
 function aplicarGrupo(l,o,campos){
   l.grupo=l.grupo||{}; const g=(l.grupo[o.tipo]=l.grupo[o.tipo]||{});
@@ -1867,7 +1817,7 @@ function parseDoc(raw, filename){
   return null;
 }
 /* ===== LUCRO REAL: Resumo por Acumulador (extração POSICIONAL) + EFD PIS/COFINS ===== */
-async function pdfPositions(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; const pages=[]; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); pages.push(c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str,x:it.transform[4],y:it.transform[5]}))); } return pages; }
+async function pdfPositions(f){ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; const pages=[]; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); pages.push(c.items.filter(it=>it.str&&it.str.trim()).map(it=>({s:it.str,x:it.transform[4],y:it.transform[5],w:it.width}))); } return pages; }
 function reconstructRows(items){ const rows=[]; items.slice().sort((a,b)=>b.y-a.y).forEach(it=>{ let row=rows.find(r=>Math.abs(r.y-it.y)<=2.5); if(!row){row={y:it.y,items:[]};rows.push(row);} row.items.push(it); }); rows.forEach(r=>r.items.sort((a,b)=>a.x-b.x)); return rows.map(r=>r.items.map(t=>t.s).join(' ')); }
 function classAcum(cfop, desc){
   const u=(desc||'').toUpperCase();
@@ -1916,7 +1866,6 @@ function parseAcumulador(pages){
   o.creditoICMSmes=Math.max(0,icmsEnt-icmsRemDevEnt);   // crédito ICMS operacional do mês (entradas − remessas/devolução)
   o.creditoIcmsRemDevol=icmsRemDevEnt;                   // crédito ICMS de remessas/retornos + devolução de venda
   o.devolucao=devolVenda;
-  o.icmsDevolVenda=g('E:DEVOLVENDA').i;   // 13.D — ICMS só das devoluções de venda (base de PIS/COFINS do Presumido, Tema 69)
   return o;
 }
 function parseEFDPisCofins(t){
@@ -2069,6 +2018,12 @@ function applyDocMes(e,o){
   // 13.E — no Lucro Real o ICMS do Acumulador é por estabelecimento: sem o CNPJ da empresa não há como saber se o PDF é da matriz ou de filial.
   // Só o Acumulador depende disso; Folha, EFD e os demais documentos importam como antes.
   if(o.tipo==='acumulador' && isReal(e) && !normCnpj(e.cnpj)) return {bloqueado:true,motivo:'sem-cnpj-empresa'};
+  if(o.tipo==='resumoimpostos'){   // 14 — só o Presumido usa; um arquivo pode trazer vários meses, e nenhum pode estar fechado
+    if(!isPresumido(e)) return {bloqueado:true,motivo:'regime'};
+    if(o.competencias.some(c=>{ const x=(e.lancamentos||{})[keyMes(c.ano,c.mes)]; return x&&x.fechamento&&x.fechamento.fechado; })) return {bloqueado:true,motivo:'fechado'};
+    o.competencias.forEach(c=>aplicarResumoImpostos(getLanc(e,c.ano,c.mes),c));
+    return getLanc(e,o.ano,o.mes);
+  }
   const l=getLanc(e,o.ano,o.mes);
   if(l.fechamento&&l.fechamento.fechado)return {bloqueado:true,motivo:'fechado'};
   if(o.tipo==='folha'){
@@ -2122,6 +2077,9 @@ function docResumo(o){
       +row('Crédito de ICMS do mês', o.creditoICMSmes!=null?fmtBRL(o.creditoICMSmes):'')
       +row('Crédito ICMS Rem./Devol.', o.creditoIcmsRemDevol!=null?fmtBRL(o.creditoIcmsRemDevol):'')
       +row('Devolução (de vendas)', o.devolucao!=null?fmtBRL(o.devolucao):'');
+  } else if(o.tipo==='resumoimpostos'){
+    extra=(o.competencias||[]).map(c=>{ const v=valoresDoResumo({resumoImpostos:c});
+      return row('Competência', MESES[c.mes]+'/'+c.ano)+[...RESUMO_LANCADOS,...RESUMO_CALCULADOS].map(([k,nome])=>row(nome+' a recolher', fmtBRL(v[k]))).join('')+row('Total geral', fmtBRL(Object.values(v).reduce((a,b)=>a+b,0))); }).join('');
   } else if(o.tipo==='efdpiscofins'){
     extra=row('Crédito de PIS (p/ período seguinte)', o.creditoPIS!=null?fmtBRL(o.creditoPIS):'')
       +row('Crédito de COFINS (p/ período seguinte)', o.creditoCOFINS!=null?fmtBRL(o.creditoCOFINS):'')
@@ -2248,13 +2206,14 @@ async function handlePDFLote(files){
   for(const f of files){
     try{ const text=await pdfText(f); let o=null;
       if(/RESUMO POR ACUMULADOR/i.test(text)){ const pages=await pdfPositions(f); o=parseAcumulador(pages); }
+      else if(/RESUMO\s+DOS\s+IMPOSTOS\s+(LAN[ÇC]ADOS|CALCULADOS)/i.test(text)){ const pages=await pdfPositions(f); o=parseResumoImpostos(pages); }   // 14
       else if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(text)){ const pages=await pdfPositions(f); const rec=pages.map(p=>reconstructRows(p).join(' ')).join(' '); o=parseEFDPisCofins(rec); }
       else o=parseDoc(text, f.name);
       if(o && o.mes!=null){
         const r2=applyDocMes(e,o);
-        if(r2&&r2.bloqueado){ res.push(esc(f.name)+' — '+(r2.motivo==='cnpj'?'<span style="color:#dc2626">⛔ CNPJ de raiz diferente, bloqueado</span>':r2.motivo==='sem-cnpj-empresa'?'<span style="color:#dc2626">⛔ cadastre o CNPJ da empresa</span>':'<span style="color:#dc2626">🔒 mês fechado</span>')); continue; }
+        if(r2&&r2.bloqueado){ res.push(esc(f.name)+' — '+(r2.motivo==='regime'?'<span style="color:#dc2626">⛔ Resumo dos Impostos só vale para o Lucro Presumido</span>':r2.motivo==='cnpj'?'<span style="color:#dc2626">⛔ CNPJ de raiz diferente, bloqueado</span>':r2.motivo==='sem-cnpj-empresa'?'<span style="color:#dc2626">⛔ cadastre o CNPJ da empresa</span>':'<span style="color:#dc2626">🔒 mês fechado</span>')); continue; }
         const grup=(o.tipo==='acumulador'||o.tipo==='efdpiscofins'); const fil=grup&&o.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)&&normCnpj(e.cnpj)!==normCnpj(o.cnpj);
-        comps.push([o.ano,o.mes]);
+        if(o.tipo==='resumoimpostos') o.competencias.forEach(c=>comps.push([c.ano,c.mes])); else comps.push([o.ano,o.mes]);
         res.push(esc(f.name)+' — <span style="color:#0f766e">✓ '+esc(o.tipoNome)+' → '+MESES[o.mes]+'/'+o.ano+'</span>'+(fil?' <span style="color:#2563eb">(filial '+cnpjFilial(o.cnpj)+(isReal(e)&&o.tipo==='acumulador'?': ICMS separado, demais valores somados':', somado')+')</span>':''));
       } else if(o){ res.push(esc(f.name)+' — reconhecido, mas sem período'); }
       else res.push(esc(f.name)+' — <span style="color:#dc2626">não reconhecido</span> (importe individualmente)');
@@ -2269,6 +2228,7 @@ async function handlePDFLote(files){
 async function handlePDF(f){ const st=$('#pdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet?). Use a aba Lançamento.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
   try{ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let text=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); text+=c.items.map(i=>i.str).join(' ')+'\n'; } lastRaw=text; st.innerHTML='✓ Lido: <b>'+esc(f.name)+'</b> — '+pdf.numPages+' página(s).';
+    if(/RESUMO\s+DOS\s+IMPOSTOS\s+(LAN[ÇC]ADOS|CALCULADOS)/i.test(text)){ st.innerHTML='Lendo Resumo dos Impostos (posicional)...'; const pages=await pdfPositions(f); showDocPanel(parseResumoImpostos(pages)); return; }   // 14
     if(/RESUMO POR ACUMULADOR/i.test(text)){ st.innerHTML='Lendo tabela de acumuladores (posicional)...'; const pages=await pdfPositions(f); const ac=parseAcumulador(pages); showDocPanel(ac); return; }
     if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(text)){ st.innerHTML='Lendo demonstrativo PIS/COFINS...'; const pages=await pdfPositions(f); const rec=pages.map(p=>reconstructRows(p).join(' ')).join(' '); showDocPanel(parseEFDPisCofins(rec)); return; }
     const pg=parseDoc(text, f.name);
@@ -2281,13 +2241,15 @@ function showDocPanel(pg){
   const e=getEmp();
   const raizE=cnpjRaiz(e.cnpj), raizP=cnpjRaiz(pg.cnpj), temCnpj=!!(pg.cnpj&&raizE);
   const raizDif=temCnpj&&raizE!==raizP;
+  const regimeErrado=pg.tipo==='resumoimpostos'&&!isPresumido(e);   // 14
   const semCnpjLR=pg.tipo==='acumulador'&&isReal(e)&&!normCnpj(e.cnpj);   // 13.E — só o Acumulador depende do CNPJ (ICMS por estabelecimento)
   const filialNova=isReal(e)&&(pg.tipo==='acumulador'||pg.tipo==='efdpiscofins')&&classificarCnpjDoc(e.cnpj,pg.cnpj)==='filial'&&!(e.filiais||[]).some(f=>f.cnpj===normCnpj(pg.cnpj));
   const filial=temCnpj&&raizE===raizP&&normCnpj(e.cnpj)!==normCnpj(pg.cnpj);
   const grupavel=pg.tipo==='acumulador'||pg.tipo==='efdpiscofins';
   $('#candCount').textContent=pg.tipoNome;
   let aviso='';
-  if(semCnpjLR) aviso=`<div class="hint" style="border-left-color:#dc2626;color:#991b1b;background:#fef2f2">⛔ <b>Cadastre o CNPJ da empresa antes de importar.</b> No Lucro Real o ICMS é apurado por estabelecimento, e sem o CNPJ não dá para saber se o PDF é da matriz ou de uma filial.</div>`;
+  if(regimeErrado) aviso=`<div class="hint" style="border-left-color:#dc2626;color:#991b1b;background:#fef2f2">⛔ <b>O Resumo dos Impostos só vale para empresas do Lucro Presumido.</b> No Lucro Real os impostos saem da carga tributária.</div>`;
+  else if(semCnpjLR) aviso=`<div class="hint" style="border-left-color:#dc2626;color:#991b1b;background:#fef2f2">⛔ <b>Cadastre o CNPJ da empresa antes de importar.</b> No Lucro Real o ICMS é apurado por estabelecimento, e sem o CNPJ não dá para saber se o PDF é da matriz ou de uma filial.</div>`;
   else if(raizDif) aviso=`<div class="hint" style="border-left-color:#dc2626;color:#991b1b;background:#fef2f2">⛔ <b>CNPJ de raiz diferente — importação bloqueada.</b> O documento é do CNPJ <b>${esc(pg.cnpj)}</b> (raiz ${raizP}), mas a empresa cadastrada é <b>${esc(e.cnpj||'sem CNPJ')}</b> (raiz ${raizE}). Só é permitido importar CNPJs da mesma raiz (matriz e filiais).</div>`;
   else if(filial&&isReal(e)&&pg.tipo==='acumulador') aviso=`<div class="hint" style="border-left-color:#2563eb;color:#1e3a8a;background:#eff6ff">🏢 <b>Filial ${cnpjFilial(pg.cnpj)}</b> (mesma raiz ${raizP}). O <b>ICMS</b> vai para a apuração própria da filial; faturamento, compras e os demais valores são <b>somados</b> à matriz. Reimportar a mesma filial substitui só a parte dela.${filialNova?' <b>A filial será cadastrada automaticamente.</b>':''}</div>`;
   else if(filial&&isReal(e)&&pg.tipo==='efdpiscofins') aviso=`<div class="hint" style="border-left-color:#2563eb;color:#1e3a8a;background:#eff6ff">🏢 <b>Filial ${cnpjFilial(pg.cnpj)}</b> (mesma raiz ${raizP}). Os créditos de <b>PIS/COFINS</b> vão para a filial; os da matriz não mudam. Reimportar a mesma filial substitui só a parte dela.${filialNova?' <b>A filial será cadastrada automaticamente.</b>':''}</div>`;
@@ -2295,21 +2257,24 @@ function showDocPanel(pg){
   else if(filial) aviso=`<div class="hint" style="border-left-color:#d97706;color:#92400e;background:#fffbeb">⚠ Filial ${cnpjFilial(pg.cnpj)} (mesma raiz). Este tipo de documento <b>substitui</b> o valor do mês (não soma).</div>`;
   $('#candBox').innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido</div>`+aviso+docResumo(pg);
   const act=$('#candActions'); act.style.display='flex'; const b=act.querySelector('button');
-  if(semCnpjLR){ b.textContent='⛔ Bloqueado — cadastre o CNPJ da empresa'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
+  if(regimeErrado){ b.textContent='⛔ Bloqueado — empresa não é do Lucro Presumido'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
+  else if(semCnpjLR){ b.textContent='⛔ Bloqueado — cadastre o CNPJ da empresa'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
   else if(raizDif){ b.textContent='⛔ Bloqueado — CNPJ de raiz diferente'; b.classList.add('btn-off'); b.disabled=true; b.setAttribute('onclick',''); }
-  else{ b.disabled=false; b.classList.remove('btn-off'); b.textContent=(filial&&grupavel&&!isReal(e)?'➕ Somar ao grupo — ':'✓ Aplicar a ')+(pg.mes!=null?MESES[pg.mes]+'/'+pg.ano:'este mês'); b.setAttribute('onclick','applyDoc()'); }
+  else{ b.disabled=false; b.classList.remove('btn-off'); b.textContent=(filial&&grupavel&&!isReal(e)?'➕ Somar ao grupo — ':'✓ Aplicar a ')+((pg.competencias||[]).length>1?pg.competencias.length+' meses':(pg.mes!=null?MESES[pg.mes]+'/'+pg.ano:'este mês')); b.setAttribute('onclick','applyDoc()'); }
 }
 async function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.mes==null){ toast('Não identifiquei o período no documento.','err'); return; }
   const nFil=(e.filiais||[]).length; const res=applyDocMes(e,pgPending);
   if(res&&res.bloqueado){
-    if(res.motivo==='sem-cnpj-empresa') toast('⛔ Cadastre o CNPJ da empresa antes de importar: no Lucro Real o ICMS é apurado por estabelecimento.','err');
+    if(res.motivo==='regime') toast('⛔ O Resumo dos Impostos só vale para empresas do Lucro Presumido.','err');
+    else if(res.motivo==='sem-cnpj-empresa') toast('⛔ Cadastre o CNPJ da empresa antes de importar: no Lucro Real o ICMS é apurado por estabelecimento.','err');
     else if(res.motivo==='cnpj') toast('⛔ CNPJ de raiz diferente ('+esc(res.cnpj)+') da empresa ('+esc(e.cnpj||'sem CNPJ')+'). Importação bloqueada.','err');
     else toast('🔒 '+MESES[pgPending.mes]+'/'+pgPending.ano+' está FECHADO — reabra para atualizar.','err');
     return;
   }
   const somou=(pgPending.tipo==='acumulador'||pgPending.tipo==='efdpiscofins')&&pgPending.cnpj&&normCnpj(e.cnpj)&&cnpjRaiz(e.cnpj)===cnpjRaiz(pgPending.cnpj)&&normCnpj(e.cnpj)!==normCnpj(pgPending.cnpj);
   if((e.filiais||[]).length!==nFil && !await persistirEmpresa(e)) return;   // 13.E — a filial nova nasce no cadastro antes do lançamento
-  if(!await persistirLancamento(e,pgPending.ano,pgPending.mes)) return;
+  if(pgPending.tipo==='resumoimpostos'){ if(!await persistirCompetencias(e,pgPending.competencias.map(c=>[c.ano,c.mes]))) return; }   // 14 — pode ser mais de um mês
+  else if(!await persistirLancamento(e,pgPending.ano,pgPending.mes)) return;
   toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+(isReal(e)?' aplicada a ':' somada a '):'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); }
 function extractCandidates(text){ const norm=text.replace(/\s+/g,' '); const re=/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g; const seen=new Map(); let m; while((m=re.exec(norm))){ const raw=m[1],val=parseNum(raw); if(val<=0)continue; const ctx=norm.slice(Math.max(0,m.index-45),m.index).replace(/R\$/g,'').trim(); if(!seen.has(raw))seen.set(raw,{val,raw,ctx,guess:guessTarget(ctx)}); } pdfCandidates=[...seen.values()].sort((a,b)=>b.val-a.val).slice(0,40); renderCandidates(); }
 function guessTarget(ctx){ const c=ctx.toLowerCase();
