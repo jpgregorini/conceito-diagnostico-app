@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { carregar } from '../helpers/carregar.mjs';
 
-const m = carregar(['src/data/mapper.js', 'src/data/apuracao.js', 'src/data/filiais.js']);
+const m = carregar(['src/data/mapper.js', 'src/data/apuracao.js', 'src/data/cnpj.js', 'src/data/filiais.js']);
 const plano = (x) => JSON.parse(JSON.stringify(x));
 const fechado = () => ({ fechado: true, em: '2026-08-31T00:00:00Z', por: 'Teste' });
 const MATRIZ = '11222333000181';
@@ -89,4 +89,66 @@ test('filiais e icmsFiliais vão e voltam pelo mapper', () => {
   assert.deepEqual(plano(m.rowToLancamento({ ...lr, id: 'l', atualizado_em: 't' }).icmsFiliais), {
     [FILIAL]: { icmsDebito: 40 },
   });
+});
+
+/* ---------- FASE 14 — PIS, COFINS e IPI por estabelecimento ---------- */
+
+test('14: valor por estabelecimento — matriz, filial e "Ver todas"', () => {
+  const l = { creditoPIS: 100, icmsFiliais: { [FILIAL]: { creditoPIS: 40 } } };
+  assert.equal(m.valorEstab(l, '', 'creditoPIS', [FILIAL]), 100);
+  assert.equal(m.valorEstab(l, FILIAL, 'creditoPIS', [FILIAL]), 40);
+  assert.equal(m.valorEstab(l, '*', 'creditoPIS', [FILIAL]), 140);
+  assert.equal(m.valorEstab(l, '*', 'creditoPIS', []), 100, 'sem filial cadastrada, todas = matriz');
+});
+
+test('14: IPI da filial tem cadeia própria, com saldo credor inicial', () => {
+  const e = {
+    lancamentos: {
+      '2026-08': { creditoIPI: 999, icmsFiliais: { [FILIAL]: { ipiSaldoInicial: 300, creditoIPI: 100, debitoIPI: 150 } }, fechamento: fechado() },
+      '2026-09': { icmsFiliais: { [FILIAL]: { debitoIPI: 400 } } },
+    },
+  };
+  const r = m.apurarIPIFilialEmpresa(e, 2026, FILIAL);
+  assert.deepEqual(plano([r[7].saldoAnt, r[7].transportar, r[7].recolher]), [300, 250, 0]);
+  assert.deepEqual(plano([r[8].saldoAnt, r[8].recolher]), [250, 150], 'o crédito da matriz não entra na filial');
+});
+
+test('14: "Ver todas" soma as apurações mês a mês', () => {
+  const a = [{ saldoAnt: 1, credito: 2, debito: 3, recolher: 4, transportar: 5, temApur: true }];
+  const b = [{ saldoAnt: 10, credito: 20, debito: 30, recolher: 40, transportar: 50, temApur: false }];
+  const s = m.somarApuracoes([a, b]);
+  assert.deepEqual(plano(s[0]), { mes: 0, temApur: true, saldoAnt: 11, credito: 22, debito: 33, recolher: 44, transportar: 55 });
+  assert.equal(s[1].temApur, false);
+});
+
+test('14: filial à mão — CNPJ válido, mesma raiz, nem a matriz nem repetida', () => {
+  assert.equal(m.validarFilialManual(MATRIZ, [], FILIAL), '');
+  assert.match(m.validarFilialManual(MATRIZ, [], '11222333000299'), /inválido/);
+  assert.match(m.validarFilialManual(MATRIZ, [], '11444777000161'), /mesma raiz/);
+  assert.match(m.validarFilialManual(MATRIZ, [], MATRIZ), /própria empresa/);
+  assert.match(m.validarFilialManual(MATRIZ, [{ cnpj: FILIAL }], FILIAL), /já está/);
+  assert.match(m.validarFilialManual('', [], FILIAL), /CNPJ da empresa/);
+});
+
+test('14: filial à mão separa a parte dela nos meses abertos já importados; fechado não muda', () => {
+  const grupo = () => ({
+    acumulador: { [MATRIZ]: { icmsDebito: 100, receita: 1000 }, [FILIAL]: { icmsDebito: 40, receita: 400 } },
+    efdpiscofins: { [MATRIZ]: { creditoPIS: 10 }, [FILIAL]: { creditoPIS: 4 } },
+  });
+  const lancs = {
+    '2026-07': { grupo: grupo(), icmsDebito: 140, creditoPIS: 14, receita: 1400 },
+    '2026-06': { grupo: grupo(), icmsDebito: 140, creditoPIS: 14, fechamento: fechado() },
+    '2026-05': { icmsDebito: 5 },
+  };
+  assert.deepEqual(plano(m.separarFilialNosMesesAbertos(lancs, FILIAL, [FILIAL])), ['2026-07']);
+  const l = lancs['2026-07'];
+  assert.deepEqual(plano([l.icmsDebito, l.creditoPIS, l.receita]), [100, 10, 1400], 'faturamento segue somado');
+  assert.deepEqual(plano([l.icmsFiliais[FILIAL].icmsDebito, l.icmsFiliais[FILIAL].creditoPIS]), [40, 4]);
+  assert.equal(lancs['2026-06'].icmsDebito, 140, 'mês fechado não muda');
+});
+
+test('14: filial só sai do Cadastro sem nenhum valor, digitado ou importado', () => {
+  assert.equal(m.filialTemValor({ '2026-07': { icmsFiliais: { [FILIAL]: { creditoPIS: 0 } } } }, FILIAL), false);
+  assert.equal(m.filialTemValor({ '2026-07': { icmsFiliais: { [FILIAL]: { debitoIPI: 1 } } } }, FILIAL), true);
+  assert.equal(m.filialTemValor({ '2026-07': { grupo: { acumulador: { [FILIAL]: {} } } } }, FILIAL), true);
 });

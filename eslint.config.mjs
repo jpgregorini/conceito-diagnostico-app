@@ -50,6 +50,10 @@ const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navD
 const G_DATA_FILIAIS = ro([
   'CAMPOS_ICMS_ESTAB', 'digitosCnpj', 'classificarCnpjDoc', 'garantirFilial', 'somarIcmsDaMatriz',
   'registrarIcmsFilial', 'leitorIcmsFilial', 'apurarICMSFilialEmpresa', 'filialSemMovimento',
+  // FASE 14 — PIS, COFINS e IPI por estabelecimento; filial incluída à mão.
+  'CAMPOS_PISCOFINS_ESTAB', 'TODOS_ESTABS', 'somarDaMatriz', 'registrarFotoFilial', 'leitorIpiFilial',
+  'apurarIPIFilialEmpresa', 'valorEstab', 'somarApuracoes', 'validarFilialManual', 'separarFilialNosMesesAbertos',
+  'filialTemValor',
 ]);
 // FASE 13 — calculadora do Lucro Presumido.
 const G_DATA_PRESUMIDO = ro([
@@ -170,7 +174,7 @@ export default [
   {
     // FASE 13 — filiais: só o motor de saldo.
     files: ['src/data/filiais.js'],
-    languageOptions: { globals: { ...G_DATA_APURACAO } },
+    languageOptions: { globals: { ...G_DATA_APURACAO, ...G_DATA_CNPJ } },   // 14 — cnpjDvOk na filial à mão
   },
   {
     // FASE 06 — usa compDeChave para ler a chave 'AAAA-MM'; nada além disso.

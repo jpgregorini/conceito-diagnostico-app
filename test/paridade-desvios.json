@@ -940,6 +940,26 @@
       "onclickDelta": 0,
       "onclickMotivo": "",
       "motivo": "Fase 13 — a aba Demais Regimes vira duas (Lucro Presumido e Lucro Real), com ICMS a recolher, IPI e filiais no Lucro Real e calculadora do Presumido. Regras confirmadas com o escritório em 10/09/2026; ver docs/13-lucro-presumido-e-real.md."
+    },
+    "14": {
+      "titulo": "Ajustes dos regimes (pedido de 11/09/2026)",
+      "funcoesAdicionadas": [
+        { "nome": "somarDaMatriz", "motivo": "14 — soma das fotos importadas que não são de filial, para qualquer grupo de campos" },
+        { "nome": "registrarFotoFilial", "motivo": "14 — grava na filial os campos importados de qualquer documento" },
+        { "nome": "leitorIpiFilial", "motivo": "14 — leitor do motor de saldo para o IPI da filial" },
+        { "nome": "apurarIPIFilialEmpresa", "motivo": "14 — apuração de IPI por estabelecimento, igual ao ICMS" },
+        { "nome": "valorEstab", "motivo": "14 — valor de um campo na matriz, numa filial ou somado (Ver todas)" },
+        { "nome": "somarApuracoes", "motivo": "14 — Ver todas: soma das apurações de cada estabelecimento" },
+        { "nome": "validarFilialManual", "motivo": "14 — filial incluída à mão no Cadastro" },
+        { "nome": "separarFilialNosMesesAbertos", "motivo": "14 — filial à mão separa a parte dela nos meses abertos já importados" },
+        { "nome": "filialTemValor", "motivo": "14 — só filial sem valor pode ser removida" },
+        { "nome": "incluirFilialDaTela", "motivo": "14 — botão Incluir filial do Cadastro" },
+        { "nome": "removerFilialDaTela", "motivo": "14 — botão de remover filial sem valores" }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "onclickMotivo": "",
+      "motivo": "Fase 14 — PIS, COFINS e IPI por estabelecimento no Lucro Real, DRE por CNPJ, Lançamento dividido em federais e estadual, e o Presumido passa a usar o Resumo dos Impostos do Domínio no lugar da calculadora. Decisões de 11/09/2026; ver docs/13-lucro-presumido-e-real.md."
     }
   }
 }
