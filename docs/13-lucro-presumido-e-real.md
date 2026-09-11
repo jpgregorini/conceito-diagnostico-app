@@ -1,0 +1,135 @@
+# 13 — Lucro Presumido e Lucro Real
+
+**Pedido em:** 10/09/2026 · **Branch:** `fase-13-regimes` · **Estimativa:** 54–76h
+
+A aba **Demais Regimes** tratava Lucro Presumido e Lucro Real como uma coisa só. A carga tributária era digitada e repartida pelas alíquotas da tabela global. Não havia IPI nem filial. E um ICMS negativo "a transportar" era arrastado para o mês seguinte.
+
+Esta fase separa as duas abas e dá a cada regime o que ele tem de próprio. **Toda regra abaixo foi confirmada por pergunta com o escritório antes de virar código.**
+
+---
+
+## 1. O que a base tinha quando a fase começou (10/09/2026)
+
+| Regime | Empresas | Lançamentos | Fechados | Observação |
+|---|---|---|---|---|
+| Lucro Presumido | 1 | 1 | 0 | sem carga digitada; em 08/2026 o ICMS dá **a recolher R$ 10.988,05** (a tela antiga mostrava −10.988,05 a transportar) |
+| Lucro Real | 7 | 9 | 7 | todos com carga digitada; **nenhum mês fechado com ICMS negativo**; 1 usa "outros créditos de ICMS" |
+| Simples Nacional | 3 | 3 | 3 | — |
+
+Consequências:
+- **Nenhum número de mês fechado muda.** O ICMS negativo, única regra nova que mexeria no passado, não aparece em mês fechado.
+- **Não há dado para migrar.** Nenhum lançamento mistura CNPJs no Acumulador, nenhuma filial está cadastrada como empresa separada e nenhum mês do Presumido tem carga digitada.
+
+---
+
+## 2. Regras confirmadas
+
+### 2.1 Comuns
+
+1. **Abas.** "Lucro Presumido" e "Lucro Real" substituem "Demais Regimes". Cada aba lista as empresas do seu regime. O MEI aparece no Simples, que é como sempre foi calculado.
+2. **ICMS a recolher.** `resultado = saldo anterior + créditos do mês (inclusive rem./devol. e outros créditos) − débito do mês (inclusive outros débitos)`.
+   - Positivo: **ICMS a transportar**, que vira o saldo do mês seguinte.
+   - Negativo: **ICMS a recolher**, e o mês seguinte começa sem saldo.
+   - O Painel Anual ganha as linhas "OUTROS CRÉDITOS DE ICMS" e "ICMS A RECOLHER" ("DO MÊS" no Lucro Real). Na coluna TOTAL, o a recolher soma os 12 meses e o a transportar mostra dezembro.
+   - A cadeia continua como antes: só propaga de mês fechado, a implantação semeia o saldo e o saldo atravessa o ano.
+
+### 2.2 Lucro Real
+
+3. **Carga tributária digitada continua igual.**
+4. **IPI (só matriz).**
+   - Cadastro: "Implantação — Saldo credor de IPI".
+   - Lançamento: débito de IPI ao lado do crédito.
+   - Painel Anual: bloco **APURAÇÃO DE IPI** entre LUCRO/PREJUÍZO e o ICMS, com as linhas SALDO IPI · CRÉDITOS · DÉBITO · IPI A RECOLHER · IPI A TRANSPORTAR.
+   - Mesma regra do ICMS. O IPI de filial é somado à matriz.
+5. **Filiais.**
+   - **CNPJ do PDF:** igual ao da empresa é matriz; mesma raiz com outro número é filial; outra raiz é bloqueada. Filial nova é **cadastrada automaticamente**, e o Cadastro mostra a lista com apelido editável.
+   - **Só o ICMS é por filial.** Faturamento, compras, PIS/COFINS e IPI continuam somados na matriz.
+   - **Painel Anual:** "APURAÇÃO DE ICMS - MATRIZ - CNPJ" e, logo abaixo, uma "APURAÇÃO DE ICMS - FILIAL - CNPJ" para cada filial. Filial sem crédito, débito e saldo no ano mostra só a linha azul e "Empresa sem movimento".
+   - **Lançamento:** seletor de estabelecimento que troca a seção de ICMS inteira. Mostra os importados, os ajustes e o **saldo credor inicial da filial**, que vale como saldo anterior daquele mês.
+   - **Empresa do Lucro Real sem CNPJ:** a importação de PDF é bloqueada até o CNPJ ser cadastrado.
+
+### 2.3 Lucro Presumido
+
+6. **Carga tributária calculada:** total de impostos ÷ faturamento × 100, com 2 casas decimais. Não é mais digitada.
+7. **Calculadora** (`src/data/presumido.js`):
+
+   | Item | Regra |
+   |---|---|
+   | Receita bruta (base) | faturamento − IPI − ICMS-ST destacados nas vendas |
+   | PIS / COFINS | 0,65% / 3% × (receita bruta − (ICMS das vendas − ICMS das devoluções de venda)), pelo Tema 69 do STF |
+   | IRPJ / CSLL | 15% / 9% × receita bruta × % de presunção informado no Cadastro. O ICMS fica na base |
+   | Adicional do IRPJ | 10% sobre a base presumida **do trimestre** acima de R$ 60.000 |
+   | ISS | valor lido do relatório (digitado até existir leitura) |
+   | ICMS | ICMS a recolher da apuração |
+   | IPI | informado |
+
+   - **Trimestre.** IRPJ e CSLL são trimestrais. JAN e FEV mostram estimativa, sem adicional e sem acréscimo. MAR, JUN, SET e DEZ recebem **total do trimestre − meses anteriores**, e a soma bate com a guia.
+   - **LC 224/2025** (IN RFB 2.305/2025, art. 15, com redação da IN 2.306/2026):
+     - Acréscimo de 10% no percentual de presunção sobre a parcela que excede o limite.
+     - Excesso do trimestre n = `max(0, receita acumulada no ano − R$ 1.250.000 × n − excessos já tributados)`. Isso cobre o § 4º (sobra de limite passa adiante) e os incisos I-a, II-a e III do § 5º.
+     - **Não** faz as deduções opcionais dos incisos I-b e II-b.
+     - Por empresa, no Cadastro: "a partir de ano" ou "não aplicar (liminar)". **Nunca antes de 2027**, porque as empresas entraram no app em 08/2026 sem a receita de janeiro a julho. Padrão: ano seguinte ao primeiro lançamento.
+   - **Ajuste manual** por imposto continua existindo e sobrescreve o calculado.
+8. **Trava de fechamento.**
+   - MAR, JUN, SET e DEZ só fecham com os 2 meses anteriores do trimestre fechados. Com a LC 224 ativa, **todos os meses anteriores do ano**.
+   - Mês sem lançamento não trava.
+   - Reabrir um mês avisa quais fins de trimestre dependem dele.
+9. **Integridade.** Presunção e LC 224 são **congelados em cada mês salvo**. Alterar o Cadastro não muda mês fechado.
+
+---
+
+## 3. Fontes
+
+- Lei Complementar nº 224/2025 (acréscimo de 10% na presunção; CSLL a partir de 01/04/2026).
+- IN RFB nº 2.305/2025 e nº 2.306/2026, art. 15, §§ 1º, 2º, 4º, 5º, 7º, 8º e 9º (lidos no texto literal em 10/09/2026).
+- STF, Tema 69 (exclusão do ICMS da base de PIS/COFINS).
+- RIPI/2010 (Decreto 7.212): autonomia dos estabelecimentos. **Decisão do escritório:** o IPI fica centralizado na matriz.
+
+---
+
+## 4. Decisões técnicas
+
+- **Nenhuma migration SQL.** Tudo novo fica nos jsonb já existentes:
+  - `empresas.cadastro`: `ipiImplantValor`, `ipiImplantComp`, `filiais`, `presuncaoIrpj`, `presuncaoCsll`, `lc224APartirDe`;
+  - `lancamentos.dados`: `debitoIPI`, `ipiVendas`, `icmsStVendas`, `icmsDevolVenda`, `icmsFiliais`, `presumidoParams`.
+- **Regras em módulos puros com teste:**
+
+  | Módulo | O que decide |
+  |---|---|
+  | `src/data/regimes.js` | regime da empresa e aba |
+  | `src/data/apuracao.js` | motor de saldo credor, usado por ICMS matriz, ICMS filial e IPI |
+  | `src/data/presumido.js` | calculadora do Presumido |
+  | `src/data/filiais.js` | classificação de CNPJ e ICMS por estabelecimento |
+
+- **Derivados nunca são gravados.** `icmsRecolher` entra em `DERIVADOS_LANCAMENTO`. IPI e filiais são calculados na tela, sem escrever no lançamento.
+- **`lancamentoVazio`** ignora `presumidoParams` e objeto aninhado vazio, para que um mês vazio não vire linha no banco.
+- **Importar EFD PIS/COFINS pelo Cadastro não troca mais o regime** para Simples. Só PGDAS-D e Domínio fazem isso.
+- **O ICMS das devoluções de venda** passa a ser gravado pelo parser do Acumulador, com as colunas que ele já lia.
+
+---
+
+## 5. Pendente: leitura de PDF (bloco F)
+
+Os relatórios lidos hoje **não trazem** IPI (crédito/débito), ICMS-ST, IPI destacado nas vendas nem ISS. Até existir leitura, esses campos são digitáveis no Lançamento.
+
+A leitura depende dos PDFs de exemplo do escritório:
+1. Resumo por Acumulador do Lucro Real **com IPI**: colunas de IPI e ICMS-ST, e se o valor contábil inclui os dois.
+2. Resumo por Acumulador de uma **filial**: qual CNPJ vem primeiro no cabeçalho.
+3. Relatório de apuração de IPI, caso o Acumulador não traga o débito.
+4. Relatório de ISS e receita de serviços do Presumido.
+
+Os PDFs ficam fora do repositório. Os testes usam fixtures anonimizadas (razão social e CNPJ trocados).
+
+---
+
+## 6. Verificação
+
+- `npm test`: regimes, motor de saldo, ICMS (inclusive a regressão contra o código antigo em bases sem saldo negativo), IPI, Presumido e filiais.
+- `npm run verify` (paridade declarada na fase 13) e `npm run lint` (baseline).
+- **Navegador, sem login:** views chamadas com empresas fictícias em memória. Os números conferem com os calculados à mão:
+  - LP 3º trimestre: IRPJ 18.000, com SET 9.600;
+  - carga 6,65%;
+  - ICMS a recolher 10.988,05;
+  - IPI a recolher 300,00;
+  - ICMS da filial separado do da matriz.
+- **Com login:** roteiro em `test/roteiro-fase-13.md`.

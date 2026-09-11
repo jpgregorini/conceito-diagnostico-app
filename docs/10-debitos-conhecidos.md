@@ -62,7 +62,9 @@ O alerta de alíquota efetiva acima de ~33% é apenas visual: não impede fechar
 
 ---
 
-### 1.5 — Matriz e filial
+### 1.5 — Matriz e filial `[RESOLVIDO para o Lucro Real na fase 13]`
+
+> **Fase 13 (10/09/2026).** No Lucro Real a filial passou a existir: é cadastrada automaticamente pelo PDF, e o ICMS dela tem apuração própria. O que segue somado na matriz (faturamento, compras, PIS/COFINS, IPI) é regra confirmada pelo escritório. Continuam como descrito abaixo: o **Lucro Presumido**, que ainda soma o ICMS da filial na matriz, e a Folha/Comparativo de filial (item 1.8). Texto original:
 
 O sistema **soma** matriz e filiais da mesma raiz de CNPJ ao importar, e bloqueia importar CNPJ de raiz diferente. Mas não existe modelagem de grupo: nenhum vínculo matriz-filial, nenhuma raiz de CNPJ armazenada. A soma é efeito colateral de importar tudo na mesma empresa.
 
@@ -99,6 +101,32 @@ Funciona hoje. Vira problema no dia em que o escritório precisar de relatório 
 Escolhemos o primeiro por ser o único que não inventa história. Os outros dois só fazem sentido se o escritório souber, com documento, quais alíquotas valiam — e nesse caso o terceiro é o certo, não o segundo.
 
 **Impacto.** Baixo se o escritório está começando a usar o sistema agora (nenhum mês fechado antes). Cresce com o volume de fechamentos anteriores à migração.
+
+---
+
+### 1.8 — Folha e Comparativo de filial sobrescrevem a matriz `[achado na fase 13]`
+
+**O que acontece.** O Resumo por Acumulador e o EFD de uma filial são somados à matriz. A **Folha** e o **Comparativo** de uma filial **substituem** o valor da matriz naquele mês: importar a folha da filial depois da folha da matriz apaga a folha da matriz.
+
+**Por que não corrigimos.** Não fazia parte do pedido da fase 13, e mudar a regra muda número (a folha e as compras do mês).
+
+**Custo estimado.** 2-3h.
+
+### 1.9 — Lucro Presumido: pontos da LC 224/2025 que o app não trata `[decisão da fase 13]`
+
+A fase 13 aplica a LC 224 pelo acumulado do ano, que é a parte obrigatória da IN RFB 2.306/2026. Três pontos ficaram de fora **por decisão do escritório**:
+
+| Ponto | O que acontece hoje | Custo |
+|---|---|---|
+| Dedução opcional no 4º trimestre (art. 15, § 5º, I-b e II-b) | o app não recalcula os trimestres anteriores nem deduz em dezembro o que foi pago a mais | 6-8h |
+| Início ou encerramento de atividade no ano (§ 9º) | o limite anual é sempre R$ 5 mi, não proporcional | 2-3h |
+| Ano de 2026 | a LC 224 só é aplicada a partir de 2027, porque as empresas entraram no app em 08/2026 sem a receita de janeiro a julho | 3-4h (campos de receita anterior + limite especial da CSLL em 2026) |
+
+### 1.10 — Trava do trimestre do Presumido só na tela `[decisão da fase 13]`
+
+**O que acontece.** O fim de trimestre só fecha com os meses anteriores fechados, mas a trava está na tela, não no banco. Quem chamasse a função de fechamento pelo console passaria. É o mesmo nível de proteção da cadeia de ICMS, que também é só da tela.
+
+**Custo para levar ao servidor.** 2-3h, com migration testada no banco local.
 
 ---
 
@@ -301,7 +329,10 @@ O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe 
 | 2.7 Usuário desativado escapa em 4 funções | Médio | 2-3h |
 | 2.4 Backup em texto puro | Médio | 0-3h |
 | 2.3 CSP (medida na fase 08) | Médio | 12-16h |
-| 1.5 Matriz e filial | Baixo hoje | 8-12h |
+| ~~1.5 Matriz e filial~~ | — | **resolvido para o Lucro Real na fase 13** |
+| 1.8 Folha/Comparativo de filial sobrescrevem a matriz | Médio | 2-3h |
+| 1.9 LC 224: dedução opcional, § 9º e 2026 (decisão do escritório) | Depende do faturamento | 2-8h por ponto |
+| 1.10 Trava do trimestre do Presumido só na tela | Baixo | 2-3h |
 | 3.1 Monolito residual | Baixo | 20-30h |
 | 1.7 Fechamentos sem foto de alíquota (decisão do contador) | Depende do histórico | 0 a 6h |
 | 3.4 Interface trava no PDF | Baixo | 3-4h |
