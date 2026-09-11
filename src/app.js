@@ -655,7 +655,7 @@ function drPresumidoResumo(e,l,mes){
   const p=presumidoDoAno(emp,state.ano)[mes];
   const apur=apuracaoComRascunho(e,state.ano)[mes];
   const par=paramsDoLancamento(l,e);
-  const man=k=>Number(l[k])>0;
+  const man=k=>!!Number(l[k]);   // mesmo critério do val() de drCalc e do fim de trimestre: digitado diferente de zero vale
   const linha=(nome,k,base,aliq,calculado)=>({nome, base, aliq, valor: man(k)?Number(l[k]):calculado, manual: man(k)});
   const rotTri=p.fimTrimestre?' (trimestre)':' (estimativa do mês)';
   const rows=[
@@ -814,7 +814,7 @@ function descartarRascunho(){ rascunhoLanc=null; }
 /* --------- 13.E: filiais do Lucro Real no Lançamento --------- */
 /* Estabelecimento cujo ICMS o Lançamento mostra ('' = matriz). */
 function estabAtivo(e){ const c=state.estab||''; return isReal(e) && c && (e.filiais||[]).some(f=>f.cnpj===c) ? c : ''; }
-function setEstab(v){ const e=getEmp(); if(e && document.getElementById('drForm') && !compFechado(e,state.ano,state.comp)) drRecalc(); state.estab=v||''; render(); }
+function setEstab(v){ const e=getEmp(); if(e && dirty && document.getElementById('drForm') && !compFechado(e,state.ano,state.comp)) drRecalc(); /* guarda o digitado só se houver: trocar de estabelecimento não é alteração (drRecalc marca o formulário como sujo) */ state.estab=v||''; render(); }
 function apuracaoEstabComRascunho(e,ano,mes){
   const est=estabAtivo(e), emp=empresaComRascunho(e,ano);
   if(est) return apurarICMSFilialEmpresa(emp,ano,est)[mes];
@@ -1705,9 +1705,9 @@ function initCadPdf(){ const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if
   ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
   drop.addEventListener('drop',e=>{ const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'); if(fs.length)readCadPDFs(fs); else toast('Solte um ou mais PDFs.','err'); }); }
 async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]); if(files.length<2)return;
-  const e=getEmp(); let extra=0; const comps=[]; const nFil=(e.filiais||[]).length;
-  for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj) || (isReal(e) && cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)))){ const r=applyDocMes(e,o); if(!(r&&r.bloqueado)){ comps.push([o.ano,o.mes]); extra++; } }   /* 13.E: no Lucro Real a filial da mesma raiz entra (e o bloqueio é respeitado) */ }catch(err){ console.error('PDF em lote', err); } }
-  if(extra){ if((e.filiais||[]).length!==nFil && !await persistirEmpresa(e)) return; /* 13.E: filial criada do 2º PDF em diante nasce no cadastro antes do lançamento */ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
+  const e=getEmp(); let extra=0; const comps=[];
+  for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj))){ const r=applyDocMes(e,o); if(!(r&&r.bloqueado)){ comps.push([o.ano,o.mes]); extra++; } }   /* só o mesmo CNPJ: parseDoc não lê o Acumulador, então uma filial aqui seria Folha/Comparativo sobrescrevendo a matriz; mês bloqueado não conta */ }catch(err){ console.error('PDF em lote', err); } }
+  if(extra){ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
 async function readCadPDF(f){
   const st=$('#cadPdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet). Preencha manualmente.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
@@ -1720,12 +1720,15 @@ async function readCadPDF(f){
       const ehBranco = alvo && !alvo.razaoSocial && semLancamentoReal(alvo);
       if(existente){ if(ehBranco){ await descartarEmpresaEmBranco(getEmp()); } state.empId=existente.id; alvo=existente; }
       applyDocCadastro(alvo,pg);
-      applyDocMes(alvo,pg);
-      if(pg.mes!=null){ state.ano=pg.ano; state.mes=pg.mes; }
+      const bloq=applyDocMes(alvo,pg); const bloqueado=!!(bloq&&bloq.bloqueado);   // mês bloqueado (fechado, outra raiz de CNPJ): o cadastro grava, o mês não
+      if(pg.mes!=null && !bloqueado){ state.ano=pg.ano; state.mes=pg.mes; }
       if(!await persistirEmpresa(alvo)) return;
-      if(pg.mes!=null && !await persistirLancamento(alvo,pg.ano,pg.mes)) return;
+      if(pg.mes!=null && !bloqueado && !await persistirLancamento(alvo,pg.ano,pg.mes)) return;
       renderEmpList(); setTop(alvo); render();
       const st2=$('#cadPdfStatus');
+      if(bloqueado){ const motivo=bloq.motivo==='fechado'?(MESES[pg.mes]+'/'+pg.ano+' está FECHADO — reabra para atualizar'):bloq.motivo==='cnpj'?('o CNPJ '+pg.cnpj+' é de raiz diferente da empresa'):'cadastre o CNPJ da empresa antes de importar';
+        if(st2)st2.innerHTML=`<div style="color:#dc2626;font-weight:600">⛔ ${esc(pg.tipoNome)} reconhecido, mas o mês não foi importado: ${esc(motivo)}.</div>`;
+        toast('⛔ Mês não importado: '+esc(motivo),'err'); return; }
       const acoes=(pg.mes!=null)?`<div style="margin-top:10px;display:flex;gap:8px"><button class="btn success sm" onclick="setView('painel')">Ver painel de ${MESES[pg.mes]}/${pg.ano}</button><button class="btn out sm" onclick="setView('lancamento')">Conferir lançamento</button></div>`:'';
       if(st2)st2.innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido${existente?' — empresa já existia, dados atualizados':''}.</div>`+docResumo(pg)+acoes;
       toast('Importado: '+pg.tipoNome+(pg.mes!=null?' · '+MESES[pg.mes]+'/'+pg.ano:'')+' ✓','ok');
@@ -1982,8 +1985,9 @@ function applyDocMes(e,o){
   if(o.mes==null||o.ano==null)return null;
   // Bloqueia importação de CNPJ de RAIZ diferente (só matriz/filiais do mesmo grupo são aceitas)
   if(o.cnpj && normCnpj(e.cnpj) && cnpjRaiz(e.cnpj)!==cnpjRaiz(o.cnpj)) return {bloqueado:true,motivo:'cnpj',cnpj:o.cnpj};
-  // 13.E — no Lucro Real o ICMS é por estabelecimento: sem o CNPJ da empresa não há como saber se o PDF é da matriz ou de filial
-  if(isReal(e) && !normCnpj(e.cnpj)) return {bloqueado:true,motivo:'sem-cnpj-empresa'};
+  // 13.E — no Lucro Real o ICMS do Acumulador é por estabelecimento: sem o CNPJ da empresa não há como saber se o PDF é da matriz ou de filial.
+  // Só o Acumulador depende disso; Folha, EFD e os demais documentos importam como antes.
+  if(o.tipo==='acumulador' && isReal(e) && !normCnpj(e.cnpj)) return {bloqueado:true,motivo:'sem-cnpj-empresa'};
   const l=getLanc(e,o.ano,o.mes);
   if(l.fechamento&&l.fechamento.fechado)return {bloqueado:true,motivo:'fechado'};
   if(o.tipo==='folha'){
@@ -2189,7 +2193,7 @@ function showDocPanel(pg){
   const e=getEmp();
   const raizE=cnpjRaiz(e.cnpj), raizP=cnpjRaiz(pg.cnpj), temCnpj=!!(pg.cnpj&&raizE);
   const raizDif=temCnpj&&raizE!==raizP;
-  const semCnpjLR=isReal(e)&&!normCnpj(e.cnpj);   // 13.E
+  const semCnpjLR=pg.tipo==='acumulador'&&isReal(e)&&!normCnpj(e.cnpj);   // 13.E — só o Acumulador depende do CNPJ (ICMS por estabelecimento)
   const filialNova=isReal(e)&&pg.tipo==='acumulador'&&classificarCnpjDoc(e.cnpj,pg.cnpj)==='filial'&&!(e.filiais||[]).some(f=>f.cnpj===normCnpj(pg.cnpj));
   const filial=temCnpj&&raizE===raizP&&normCnpj(e.cnpj)!==normCnpj(pg.cnpj);
   const grupavel=pg.tipo==='acumulador'||pg.tipo==='efdpiscofins';

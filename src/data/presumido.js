@@ -157,8 +157,13 @@ function calcularAnoPresumido(lancs, params, ano) {
     o.baseCsll = baseCsll;
     o.adicional = adicional;
     o.excessoLc224 = exc;
-    o.irpj = irpjTri - out[fim - 2].irpj - out[fim - 1].irpj;
-    o.csll = csllTri - out[fim - 2].csll - out[fim - 1].csll;
+    /* "Meses anteriores" = o que eles MOSTRARAM: se o IRPJ/CSLL foi digitado
+       no ajuste manual, é o digitado que se desconta, para a soma do
+       trimestre bater com a guia (decisão do escritório em 11/09/2026).
+       Mesmo critério do `val` de drCalc: valor diferente de zero vale. */
+    const exibido = (m, k) => Number(((lancs && lancs[m]) || {})[k]) || out[m][k];
+    o.irpj = irpjTri - exibido(fim - 2, 'irpj') - exibido(fim - 1, 'irpj');
+    o.csll = csllTri - exibido(fim - 2, 'csll') - exibido(fim - 1, 'csll');
   }
   return out;
 }

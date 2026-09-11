@@ -48,6 +48,18 @@ test('IRPJ/CSLL: estimativa em JAN e FEV, trimestre com adicional em MAR', () =>
   assert.equal(r[3].irpj, 0);
 });
 
+test('fim do trimestre desconta o IRPJ/CSLL digitado nos meses anteriores', () => {
+  const rec = [300000, 400000, 500000];
+  const lancs = doze((i) => ({ receita: rec[i] || 0 }));
+  lancs[0].irpj = 4000; //  JAN digitado no lugar da estimativa de 3.600
+  lancs[1].csll = 5000; //  FEV digitado no lugar de 4.320
+  const r = m.calcularAnoPresumido(lancs, doze(() => p8), 2026);
+  perto(r[2].irpj, 18000 - 4000 - 4800, 'IRPJ MAR');
+  perto(4000 + r[1].irpj + r[2].irpj, 18000, 'soma exibida = guia');
+  perto(r[2].csll, 12960 - 3240 - 5000, 'CSLL MAR');
+  perto(r[0].irpj, 3600, 'o mês digitado segue com a estimativa calculada; quem mostra o digitado é a tela');
+});
+
 test('LC 224 (2027): acréscimo de 10% na presunção só sobre o excesso', () => {
   const pLC = { presuncaoIrpj: 0.08, presuncaoCsll: 0.12, lc224APartirDe: 2027 };
   const r = m.calcularAnoPresumido(doze((i) => ({ receita: i < 3 ? 500000 : 0 })), doze(() => pLC), 2027);

@@ -46,7 +46,7 @@ Consequências:
    - **Só o ICMS é por filial.** Faturamento, compras, PIS/COFINS e IPI continuam somados na matriz.
    - **Painel Anual:** "APURAÇÃO DE ICMS - MATRIZ - CNPJ" e, logo abaixo, uma "APURAÇÃO DE ICMS - FILIAL - CNPJ" para cada filial. Filial sem crédito, débito e saldo no ano mostra só a linha azul e "Empresa sem movimento".
    - **Lançamento:** seletor de estabelecimento que troca a seção de ICMS inteira. Mostra os importados, os ajustes e o **saldo credor inicial da filial**, que vale como saldo anterior daquele mês.
-   - **Empresa do Lucro Real sem CNPJ:** a importação de PDF é bloqueada até o CNPJ ser cadastrado.
+   - **Empresa do Lucro Real sem CNPJ:** a importação do **Resumo por Acumulador** é bloqueada até o CNPJ ser cadastrado. Folha, EFD e os demais documentos importam normalmente.
 
 ### 2.3 Lucro Presumido
 
@@ -63,7 +63,7 @@ Consequências:
    | ICMS | ICMS a recolher da apuração |
    | IPI | informado |
 
-   - **Trimestre.** IRPJ e CSLL são trimestrais. JAN e FEV mostram estimativa, sem adicional e sem acréscimo. MAR, JUN, SET e DEZ recebem **total do trimestre − meses anteriores**, e a soma bate com a guia.
+   - **Trimestre.** IRPJ e CSLL são trimestrais. JAN e FEV mostram estimativa, sem adicional e sem acréscimo. MAR, JUN, SET e DEZ recebem **total do trimestre − o que os meses anteriores mostraram**, e a soma bate com a guia. Se o IRPJ ou a CSLL de um mês anterior foi digitado no ajuste manual, desconta-se o digitado (decisão de 11/09/2026).
    - **LC 224/2025** (IN RFB 2.305/2025, art. 15, com redação da IN 2.306/2026):
      - Acréscimo de 10% no percentual de presunção sobre a parcela que excede o limite.
      - Excesso do trimestre n = `max(0, receita acumulada no ano − R$ 1.250.000 × n − excessos já tributados)`. Isso cobre o § 4º (sobra de limite passa adiante) e os incisos I-a, II-a e III do § 5º.
