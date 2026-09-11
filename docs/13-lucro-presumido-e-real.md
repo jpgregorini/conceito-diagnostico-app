@@ -108,17 +108,35 @@ Consequências:
 
 ---
 
-## 5. Pendente: leitura de PDF (bloco F)
+## 5. Leitura de PDF (bloco F)
 
-Os relatórios lidos hoje **não trazem** IPI (crédito/débito), ICMS-ST, IPI destacado nas vendas nem ISS. Até existir leitura, esses campos são digitáveis no Lançamento.
+Até existir leitura, IPI (crédito/débito), ICMS-ST, IPI destacado nas vendas e ISS são digitáveis no Lançamento. Os PDFs ficam fora do repositório; os testes vão usar fixtures anonimizadas (razão social e CNPJ trocados).
 
-A leitura depende dos PDFs de exemplo do escritório:
-1. Resumo por Acumulador do Lucro Real **com IPI**: colunas de IPI e ICMS-ST, e se o valor contábil inclui os dois.
-2. Resumo por Acumulador de uma **filial**: qual CNPJ vem primeiro no cabeçalho.
-3. Relatório de apuração de IPI, caso o Acumulador não traga o débito.
-4. Relatório de ISS e receita de serviços do Presumido.
+### 5.1 O que os PDFs de exemplo responderam (11/09/2026)
 
-Os PDFs ficam fora do repositório. Os testes usam fixtures anonimizadas (razão social e CNPJ trocados).
+Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (Presumido) e BETEL 08/2026 (com IPI); Resumo dos Impostos Lançados e Calculados da VIVI KIDS 08/2026. Lidos com o mesmo pdf.js e o mesmo parser do app.
+
+**Confirmado:**
+- O parser atual acerta o ICMS: a soma das linhas lidas bate com a linha "Total" de entradas e saídas nos 3 Acumuladores. MIANOFIX e VIVI KIDS batem também com o que está gravado no banco.
+- Toda linha de acumulador vem com 8 valores, na ordem do cabeçalho. O 6º é **Vlr IPI** e o 8º **Vlr ICMS ST**. As somas de IPI da BETEL batem com o Total (entradas 79.530,28; saídas 8.266,81).
+- **O Vlr Contábil inclui o IPI** (BETEL, acumulador 1101: base 848,00 + IPI 127,20 = 975,20). ICMS-ST veio zerado nos 3 PDFs, então a inclusão do ST não foi vista.
+- O **ICMS a recolher de 10.988,05** da VIVI KIDS bate com o Resumo dos Impostos Lançados do Domínio (saldo anterior 1.463,36; débitos 77.776,37; créditos 65.324,96).
+
+**Em aberto (depende do escritório):**
+1. **Presumido não bate com o Domínio** (VIVI KIDS 08/2026, presunção 8%/12%):
+
+   | Imposto | App | Domínio | O que o Domínio sugere |
+   |---|---|---|---|
+   | PIS | 3.114,29 | 3.619,72 | base ≈ 556.880, sem excluir o ICMS (Tema 69) |
+   | COFINS | 14.373,65 | 16.707,09 | base ≈ 556.903, diferente da do PIS |
+   | IRPJ | 6.617,29 | 6.633,08 | receita ≈ 552.756,50, ou LC 224 já em 2026 com excesso ≈ 13.153 |
+   | CSLL | 5.955,56 | 5.969,77 | mesma receita implícita do IRPJ |
+
+   Falta a memória de cálculo do Domínio (composição da base) para saber qual regra é a certa.
+2. **Crédito de IPI:** quais entradas creditam (a BETEL tem 78.692,62 de IPI em compra para comercialização). Falta o Resumo dos Impostos Lançados da BETEL.
+3. **Filial:** nenhum PDF de filial veio; continua sem confirmação o CNPJ do cabeçalho.
+4. **ISS:** o Resumo dos Impostos Lançados tem a linha ISS, mas veio zerada.
+5. **Acumulador sem CFOP/código LC** (MIANOFIX "9116 SERVICOS", 9.415,12) é ignorado pelo parser desde antes desta fase; OUTRAS DESPESAS 3 de 06/2026, mês fechado, ficou menor nesse valor.
 
 ---
 
