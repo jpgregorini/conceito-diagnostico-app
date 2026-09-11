@@ -356,7 +356,7 @@ function renderEmpList(){ renderSideNav(); }
 const TABS=[{v:'painel',lab:'Painel do mês'},{v:'anual',lab:'Painel anual'},{v:'lancamento',lab:'Lançamento'},{v:'historico',lab:'Histórico'},{v:'pdf',lab:'Importar PDF'},{v:'cadastro',lab:'Cadastro'}];
 const NAVDEF=[
   {t:'Cadastros', items:[{n:'cad-empresas',ic:'🏢',lab:'Empresas'}]},
-  {t:'Diagnósticos', items:[{n:'diag-simples',ic:'📊',lab:'Simples Nacional'},{n:'diag-presumido',ic:'📈',lab:'Lucro Presumido'},{n:'diag-real',ic:'🏛️',lab:'Lucro Real'}]},
+  {t:'Diagnósticos', items:[{n:'diag-real',ic:'🏛️',lab:'Lucro Real'},{n:'diag-presumido',ic:'📈',lab:'Lucro Presumido'},{n:'diag-simples',ic:'📊',lab:'Simples Nacional'}]},
   {t:'Gestão', items:[{n:'gestao',ic:'✅',lab:'Gestão de Fechamento'},{n:'auditoria',ic:'🧾',lab:'Auditoria de Fechamento'}]},
 ];
 function toggleNavGroup(t){ state.navOpen[t]=!state.navOpen[t]; renderSideNav(); }
@@ -1321,7 +1321,8 @@ function drCampoComp(e,ano,comp,k){ return compMonths(comp).reduce((a,m)=>a+(Num
 function drOutraOp(e,ano,comp){ return drCampoComp(e,ano,comp,'outrasDespesas2')+drCampoComp(e,ano,comp,'outrasDespesas3'); }
 function abrirDRE(id, ano, comp){
   const e=db.empresas.find(x=>x.id===id); if(!e)return;
-  if(ano==null){ ano=state.ano; comp=state.comp; }
+  // O Simples guarda o mês em state.mes; state.comp é do seletor do Lucro Presumido/Real e nasce no mês corrente.
+  if(ano==null){ ano=state.ano; comp=isDemais(e)?state.comp:'m'+state.mes; }
   if(comp==null) comp='m'+(state.gMes!=null?state.gMes:state.mes);
   const dem=isDemais(e);
   const fechado = dem ? compFechado(e,ano,comp) : (function(){const l=getLancRO(e,ano,compMonths(comp)[0]); return l.fechamento&&l.fechamento.fechado;})();
