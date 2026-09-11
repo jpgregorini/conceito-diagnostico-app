@@ -46,6 +46,11 @@ const G_DATA_ICMS = ro([
 ]);
 // FASE 13 — regime da empresa e da aba (Lucro Presumido × Lucro Real).
 const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navDoRegime', 'regimeDaNavId']);
+// FASE 13 — filiais do Lucro Real (ICMS por estabelecimento).
+const G_DATA_FILIAIS = ro([
+  'CAMPOS_ICMS_ESTAB', 'digitosCnpj', 'classificarCnpjDoc', 'garantirFilial', 'somarIcmsDaMatriz',
+  'registrarIcmsFilial', 'leitorIcmsFilial', 'apurarICMSFilialEmpresa', 'filialSemMovimento',
+]);
 // FASE 13 — calculadora do Lucro Presumido.
 const G_DATA_PRESUMIDO = ro([
   'PRESUMIDO', 'receitaBrutaPresumido', 'basePisCofins', 'excessosLC224', 'lc224AnoInicial', 'lc224Ativa',
@@ -74,7 +79,7 @@ const G_ADMIN_IMPORTAR = ro([
   'confirmarImportacao', 'limparImportacao',
 ]);
 const G_DATA = {
-  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_PRESUMIDO, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
+  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_PRESUMIDO, ...G_DATA_FILIAIS, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
   ...G_DATA_REPO, ...G_DATA_IMPORTACAO, ...G_ADMIN_IMPORTAR,
 };
 const G_AUTH_UI = ro([
@@ -160,6 +165,11 @@ export default [
   {
     // FASE 13 — só usa anosComLancamento do motor.
     files: ['src/data/presumido.js'],
+    languageOptions: { globals: { ...G_DATA_APURACAO } },
+  },
+  {
+    // FASE 13 — filiais: só o motor de saldo.
+    files: ['src/data/filiais.js'],
     languageOptions: { globals: { ...G_DATA_APURACAO } },
   },
   {

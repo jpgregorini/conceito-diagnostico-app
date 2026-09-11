@@ -53,6 +53,8 @@ const FONTES_APP = [
   'src/data/regimes.js',
   // FASE 13 — calculadora do Lucro Presumido (usa anosComLancamento do motor).
   'src/data/presumido.js',
+  // FASE 13 — filiais do Lucro Real (usa o motor de saldo).
+  'src/data/filiais.js',
   // Consulta de CNPJ. Não depende de nada e nada depende dela além do
   // app.js, então a posição só precisa ser antes dele.
   'src/data/cnpj.js',

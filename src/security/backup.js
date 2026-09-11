@@ -96,6 +96,18 @@ function validarBackup(d, opcoes) {
         if (!ehObjeto(e.socios[s])) return reprova(`${onde}.socios[${s}]`, 'precisa ser um objeto');
     }
 
+    // FASE 13 — filiais do Lucro Real: o CNPJ vira chave de ICMS e o apelido vai para a tela.
+    if (e.filiais !== undefined) {
+      if (!Array.isArray(e.filiais)) return reprova(`${onde}.filiais`, 'precisa ser uma lista');
+      for (let f = 0; f < e.filiais.length; f++) {
+        const fil = e.filiais[f];
+        if (!ehObjeto(fil) || !/^\d{14}$/.test(String(fil.cnpj)))
+          return reprova(`${onde}.filiais[${f}]`, 'cada filial precisa de um CNPJ com 14 dígitos');
+        if (fil.apelido !== undefined && !(typeof fil.apelido === 'string' && fil.apelido.length <= 200))
+          return reprova(`${onde}.filiais[${f}].apelido`, 'precisa ser texto de até 200 caracteres');
+      }
+    }
+
     if (e.lancamentos !== undefined) {
       if (!ehObjeto(e.lancamentos))
         return reprova(`${onde}.lancamentos`, 'precisa ser um objeto de competências');
@@ -117,6 +129,14 @@ function validarBackup(d, opcoes) {
             );
           if (Array.isArray(v) || ehEscalar(v) || ehObjeto(v)) continue;
           return reprova(`${onde}.lancamentos["${chave}"].${k}`, 'valor de tipo não aceito');
+        }
+        // FASE 13 — ICMS por filial: uma entrada por CNPJ de 14 dígitos.
+        if (l.icmsFiliais !== undefined) {
+          const ondeFil = `${onde}.lancamentos["${chave}"].icmsFiliais`;
+          if (!ehObjeto(l.icmsFiliais)) return reprova(ondeFil, 'precisa ser um objeto por CNPJ');
+          for (const [cnpj, v] of Object.entries(l.icmsFiliais))
+            if (!/^\d{14}$/.test(cnpj) || !ehObjeto(v))
+              return reprova(`${ondeFil}["${cnpj}"]`, 'a chave precisa ser um CNPJ de 14 dígitos com um objeto de valores');
         }
       }
     }

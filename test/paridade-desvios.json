@@ -886,6 +886,54 @@
         {
           "nome": "opcoesLc224",
           "motivo": "13.D — select do Cadastro: padrão, ano a partir do qual aplicar, ou não aplicar (liminar)"
+        },
+        {
+          "nome": "digitosCnpj",
+          "motivo": "13.E — CNPJ só com dígitos, sem depender do módulo de consulta"
+        },
+        {
+          "nome": "classificarCnpjDoc",
+          "motivo": "13.E — o CNPJ do PDF é da matriz, de filial, de outra raiz, ou falta CNPJ"
+        },
+        {
+          "nome": "garantirFilial",
+          "motivo": "13.E — filial nova cadastrada automaticamente pelo PDF"
+        },
+        {
+          "nome": "somarIcmsDaMatriz",
+          "motivo": "13.E — o ICMS da matriz deixa de somar a filial; faturamento e o resto continuam somados"
+        },
+        {
+          "nome": "registrarIcmsFilial",
+          "motivo": "13.E — foto de ICMS da filial no lançamento, preservando ajuste manual e saldo inicial"
+        },
+        {
+          "nome": "leitorIcmsFilial",
+          "motivo": "13.E — de onde o motor de saldo lê o ICMS de uma filial"
+        },
+        {
+          "nome": "apurarICMSFilialEmpresa",
+          "motivo": "13.E — cadeia de ICMS própria de cada filial"
+        },
+        {
+          "nome": "filialSemMovimento",
+          "motivo": "13.E — filial sem crédito, débito e saldo no ano mostra só a linha azul e o aviso"
+        },
+        {
+          "nome": "estabAtivo",
+          "motivo": "13.E — estabelecimento cujo ICMS o Lançamento mostra"
+        },
+        {
+          "nome": "setEstab",
+          "motivo": "13.E — seletor de estabelecimento do Lançamento, preservando o que foi digitado"
+        },
+        {
+          "nome": "apuracaoEstabComRascunho",
+          "motivo": "13.E — apuração da matriz ou da filial escolhida, acompanhando a digitação"
+        },
+        {
+          "nome": "drSetCampo",
+          "motivo": "13.E — campo do formulário para o lançamento; campo de filial copia o objeto aninhado para o rascunho não contaminar o dado gravado"
         }
       ],
       "funcoesRemovidas": [],
