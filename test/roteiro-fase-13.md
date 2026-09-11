@@ -56,6 +56,7 @@ Para cada passo, anote **passou / falhou** e, se falhou, o que apareceu na tela.
       - depois de aplicar, o Cadastro lista a filial;
       - o Painel anual mostra "APURAÇÃO DE ICMS - FILIAL - CNPJ";
       - o seletor "Estabelecimento (ICMS)" aparece no Lançamento.
+    - Repita pelo **Cadastro**, arrastando 2 PDFs de uma vez (o 2º da filial), e **recarregue a página**. Esperado: a filial continua listada no Cadastro.
 13. **Empresa LR sem CNPJ.** Crie uma empresa de teste do Lucro Real sem CNPJ e tente importar um PDF.
     - Esperado: "Cadastre o CNPJ da empresa antes de importar". Exclua a empresa de teste depois.
 
