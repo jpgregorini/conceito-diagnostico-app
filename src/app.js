@@ -1325,10 +1325,12 @@ function dreDemaisHTML(e,ano,comp){
   const r=drCalcComp(e,ano,comp); const per=compLabel(comp);
   const rf=e.regimeFiscal||''; const reg=/real/i.test(rf)?'LUCRO REAL':(/presumid/i.test(rf)?'LUCRO PRESUMIDO':(rf?rf.toUpperCase():'LUCRO REAL'));
   const imp=[['users','PIS',r.pis],['pie','COFINS',r.cofins],['briefcase','IRPJ',r.irpj],['file','CSLL',r.csll],['truck','ICMS',r.icms],['box','IPI',r.ipi],['helmet','ISS',r.iss]];
-  const cred=[['recycle','CRÉDITO DE ICMS',r.creditoICMS],['users','CRÉDITO DE PIS',r.creditoPIS],['box','CRÉDITO DE COFINS',r.creditoCOFINS],['card','CRÉDITO DE IPI',r.creditoIPI]];
+  // 14 — os créditos do DRE são só da matriz; cada filial tem o seu DRE (dreFilialHTML)
+  const pisM=drCampoComp(e,ano,comp,'creditoPIS'), cofinsM=drCampoComp(e,ano,comp,'creditoCOFINS');
+  const cred=[['recycle','CRÉDITO DE ICMS',r.creditoICMS],['users','CRÉDITO DE PIS',pisM],['box','CRÉDITO DE COFINS',cofinsM],['card','CRÉDITO DE IPI',drCampoComp(e,ano,comp,'creditoIPI')]];
   const rowsHTML=(arr,cls)=>arr.map(([ic,lab,val])=>`<div class="dre2-row ${cls||''}"><span class="ric">${dreIc(ic)}</span><span class="rlab">${lab}</span><span class="rval">${fmtBRL(val||0)}</span></div>`).join('');
   return `<div class="dre2">
-    <div class="dre2-hd"><h2>FECHAMENTO FISCAL · ${esc(reg)}</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}</div></div>
+    <div class="dre2-hd"><h2>FECHAMENTO FISCAL · ${esc(reg)}</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')}${isReal(e)&&(e.filiais||[]).length?' · MATRIZ'+(e.cnpj?' '+esc(e.cnpj):''):''}</div></div>
     <div class="dre2-ym"><div class="yy">${dreIc('cal')} ${ano}</div><div class="mm">${dreIc('cal')} ${esc(per)}</div></div>
     <div class="dre2-card">
       <div class="dre2-sec"><span class="ic">${dreIc('bank')}</span><h3>IMPOSTOS</h3></div>
@@ -1344,20 +1346,46 @@ function dreDemaisHTML(e,ano,comp){
       <div class="dre2-sec"><span class="ic">${dreIc('card')}</span><h3>CRÉDITOS</h3></div>
       ${rowsHTML(cred,'cred')}
     </div>
-    <div class="dre2-cbs"><span class="cir">${dreIc('truck')}</span><div class="txt"><div class="t">CBS A TRANSPORTAR PARA ${ano+1}</div><div class="v">${fmtBRL(r.cbs)}</div></div></div>
+    <div class="dre2-cbs"><span class="cir">${dreIc('truck')}</span><div class="txt"><div class="t">CBS A TRANSPORTAR PARA ${ano+1}</div><div class="v">${fmtBRL(pisM+cofinsM)}</div></div></div>
+  </div>`;
+}
+/* 14 — DRE de uma filial do Lucro Real: só o que é dela (créditos e ICMS).
+   Vendas e impostos da empresa ficam no DRE da matriz. */
+function dreFilialHTML(e,ano,comp,cnpj){
+  const f=(e.filiais||[]).find(x=>x.cnpj===cnpj)||{cnpj}; const meses=compMonths(comp); const ap=apurarICMSFilialEmpresa(e,ano,cnpj);
+  const soma=k=>meses.reduce((s,m)=>s+valorEstab(drGetLanc(e,ano,m),cnpj,k),0);
+  const pis=soma('creditoPIS'), cofins=soma('creditoCOFINS'), recolher=meses.reduce((s,m)=>s+(ap[m].recolher||0),0);
+  const cred=[['recycle','CRÉDITO DE ICMS',ap[meses[meses.length-1]].transportar],['users','CRÉDITO DE PIS',pis],['box','CRÉDITO DE COFINS',cofins],['card','CRÉDITO DE IPI',soma('creditoIPI')]];
+  return `<div class="dre2">
+    <div class="dre2-hd"><h2>FECHAMENTO FISCAL · LUCRO REAL</h2><div class="dre2-div"><i></i><b></b><i></i></div><div class="dre2-razao">${esc(e.razaoSocial||'')} · FILIAL ${esc(fmtCnpj14(cnpj))}${f.apelido?' ('+esc(f.apelido)+')':''}</div></div>
+    <div class="dre2-ym"><div class="yy">${dreIc('cal')} ${ano}</div><div class="mm">${dreIc('cal')} ${esc(compLabel(comp))}</div></div>
+    <div class="dre2-card">
+      <div class="dre2-sec"><span class="ic">${dreIc('card')}</span><h3>CRÉDITOS</h3></div>
+      ${dreWM2()}
+      ${cred.map(([ic,lab,val])=>`<div class="dre2-row cred"><span class="ric">${dreIc(ic)}</span><span class="rlab">${lab}</span><span class="rval">${fmtBRL(val||0)}</span></div>`).join('')}
+    </div>
+    <div class="dre2-card dre2-va">
+      <div class="cell"><span class="cir">${dreIc('truck')}</span><div><div class="k">ICMS A RECOLHER</div><div class="v">${fmtBRL(recolher)}</div></div></div>
+    </div>
+    <div class="dre2-cbs"><span class="cir">${dreIc('truck')}</span><div class="txt"><div class="t">CBS A TRANSPORTAR PARA ${ano+1}</div><div class="v">${fmtBRL(pis+cofins)}</div></div></div>
   </div>`;
 }
 function drCampoComp(e,ano,comp,k){ return compMonths(comp).reduce((a,m)=>a+(Number(drGetLanc(e,ano,m)[k])||0),0); }
 function drOutraOp(e,ano,comp){ return drCampoComp(e,ano,comp,'outrasDespesas2')+drCampoComp(e,ano,comp,'outrasDespesas3'); }
-function abrirDRE(id, ano, comp){
+let dreAtual=null;   // 14 — período do DRE aberto, para o seletor de CNPJ reabrir o mesmo
+function trocarCnpjDRE(v){ if(dreAtual) abrirDRE(dreAtual.id, dreAtual.ano, dreAtual.comp, v); }
+function abrirDRE(id, ano, comp, est){
   const e=db.empresas.find(x=>x.id===id); if(!e)return;
   // O Simples guarda o mês em state.mes; state.comp é do seletor do Lucro Presumido/Real e nasce no mês corrente.
   if(ano==null){ ano=state.ano; comp=isDemais(e)?state.comp:'m'+state.mes; }
   if(comp==null) comp='m'+(state.gMes!=null?state.gMes:state.mes);
   const dem=isDemais(e);
   const fechado = dem ? compFechado(e,ano,comp) : (function(){const l=getLancRO(e,ano,compMonths(comp)[0]); return l.fechamento&&l.fechamento.fechado;})();
-  const html = dem ? dreDemaisHTML(e,ano,comp) : dreSimplesHTML(e,ano,compMonths(comp)[0]);
-  const body=`<div id="dreCanvas">${html}</div>
+  // 14 — Lucro Real com filial: um DRE por CNPJ (matriz separada das filiais)
+  const fil=isReal(e)?(e.filiais||[]):[]; est=fil.some(f=>f.cnpj===est)?est:''; dreAtual={id,ano,comp};
+  const html = dem ? (est?dreFilialHTML(e,ano,comp,est):dreDemaisHTML(e,ano,comp)) : dreSimplesHTML(e,ano,compMonths(comp)[0]);
+  const seletor=fil.length?`<div class="field" style="margin-bottom:12px;max-width:420px"><label>CNPJ do DRE</label><select onchange="trocarCnpjDRE(this.value)">${[['','Matriz'+(e.cnpj?' — '+esc(e.cnpj):'')]].concat(fil.map(f=>[f.cnpj,'Filial '+esc(fmtCnpj14(f.cnpj))+(f.apelido?' — '+esc(f.apelido):'')])).map(([v,lab])=>`<option value="${v}" ${est===v?'selected':''}>${lab}</option>`).join('')}</select></div>`:'';
+  const body=`${seletor}<div id="dreCanvas">${html}</div>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
       <span class="statusbadge ${fechado?'st-fechado':'st-aberto'}">${fechado?'FECHADO':'ABERTO'}</span>
       <span style="font-size:12px;color:var(--muted)">${compLabel(comp)}/${ano}</span>

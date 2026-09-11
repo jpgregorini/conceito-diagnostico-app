@@ -955,7 +955,9 @@
         { "nome": "filialTemValor", "motivo": "14 — só filial sem valor pode ser removida" },
         { "nome": "incluirFilialDaTela", "motivo": "14 — botão Incluir filial do Cadastro" },
         { "nome": "removerFilialDaTela", "motivo": "14 — botão de remover filial sem valores" },
-        { "nome": "seletorEstab", "motivo": "14 — dropdown de CNPJ (Matriz, filiais, Ver todas) ao lado de cada imposto no Lançamento" }
+        { "nome": "seletorEstab", "motivo": "14 — dropdown de CNPJ (Matriz, filiais, Ver todas) ao lado de cada imposto no Lançamento" },
+        { "nome": "dreFilialHTML", "motivo": "14 — DRE de uma filial do Lucro Real: créditos e ICMS dela" },
+        { "nome": "trocarCnpjDRE", "motivo": "14 — seletor de CNPJ do DRE reabre o mesmo período" }
       ],
       "funcoesAdicionadasRevogadas": [
         { "nome": "apuracaoIPIComRascunho", "motivo": "14 — a apuração de IPI da tela passou a ser do CNPJ escolhido (apuracaoEstabComRascunho)" }
