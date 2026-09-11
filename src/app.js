@@ -878,6 +878,9 @@ function viewDemaisHistorico(){
     ['totalImpostos','TOTAL IMPOSTOS'],
     ['folha','FOLHA'],['outrasDespesas2','OUTRAS DESPESAS 2'],['outrasDespesas3','OUTRAS DESPESAS 3'],
     ['totalDespesas','TOTAL DESPESAS'],['lucro','LUCRO/PREJUÍZO'],
+    [GRP,'CRÉDITOS PIS / COFINS'],
+    ['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],
+    ['cbs','CBS A TRANSPORTAR'],
     ...(apIPI?[[GRP,'APURAÇÃO DE IPI'],['ipi:saldoAnt','SALDO IPI'],['ipi:credito','CRÉDITOS IPI DO MÊS'],['ipi:debito','DÉBITO IPI DO MÊS'],['ipi:recolher','IPI A RECOLHER'],['ipi:transportar','IPI A TRANSPORTAR']]:[]),
     [GRP,tituloICMS],
     ['icmsSaldoAnt','SALDO CREDOR MÊS ANTERIOR'],
@@ -885,9 +888,6 @@ function viewDemaisHistorico(){
     ...filiais.flatMap((f,i)=>{ const t='APURAÇÃO DE ICMS - FILIAL - '+esc(fmtCnpj14(f.cnpj))+(f.apelido?' ('+esc(f.apelido)+')':'');
       if(filialSemMovimento(apFil[i])) return [[GRP,t],['semmov:'+i,'Empresa sem movimento em '+state.ano]];
       return [[GRP,t],['fil:'+i+':saldoAnt','SALDO CREDOR MÊS ANTERIOR'],['fil:'+i+':creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['fil:'+i+':creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['fil:'+i+':outrosCreditosICMS','OUTROS CRÉDITOS DE ICMS'],['fil:'+i+':debito','(−) DÉBITO DE ICMS DO MÊS'],['fil:'+i+':recolher','ICMS A RECOLHER DO MÊS'],['fil:'+i+':transportar','ICMS A TRANSPORTAR']]; }),
-    [GRP,'CRÉDITOS PIS / COFINS'],
-    ['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],
-    ['cbs','CBS A TRANSPORTAR'],
   ];
   const totais=new Set(['totalImpostos','totalDespesas','lucro']);
   const saldo=new Set(['creditoICMS','icmsSaldoAnt']);   // saldo credor corrente: TOTAL = dezembro (não soma)
