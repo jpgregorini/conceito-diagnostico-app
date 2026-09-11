@@ -2,6 +2,8 @@
 
 **Pedido em:** 10/09/2026 · **Branch:** `fase-13-regimes` · **Estimativa:** 54–76h
 
+> **Atualizado na fase 14 (11/09/2026).** O escritório pediu ajustes que mudam parte das regras abaixo: PIS, COFINS e IPI passaram a ser por CNPJ no Lucro Real, e a calculadora do Presumido foi trocada pelo Resumo dos Impostos do Domínio. **Onde houver conflito, vale a seção 7.**
+
 A aba **Demais Regimes** tratava Lucro Presumido e Lucro Real como uma coisa só. A carga tributária era digitada e repartida pelas alíquotas da tabela global. Não havia IPI nem filial. E um ICMS negativo "a transportar" era arrastado para o mês seguinte.
 
 Esta fase separa as duas abas e dá a cada regime o que ele tem de próprio. **Toda regra abaixo foi confirmada por pergunta com o escritório antes de virar código.**
@@ -36,19 +38,21 @@ Consequências:
 ### 2.2 Lucro Real
 
 3. **Carga tributária digitada continua igual.**
-4. **IPI (só matriz).**
+4. **IPI (só matriz).** *Fase 14: apuração por CNPJ, ver 7.2.*
    - Cadastro: "Implantação — Saldo credor de IPI".
    - Lançamento: débito de IPI ao lado do crédito.
    - Painel Anual: bloco **APURAÇÃO DE IPI** entre LUCRO/PREJUÍZO e o ICMS, com as linhas SALDO IPI · CRÉDITOS · DÉBITO · IPI A RECOLHER · IPI A TRANSPORTAR.
    - Mesma regra do ICMS. O IPI de filial é somado à matriz.
 5. **Filiais.**
    - **CNPJ do PDF:** igual ao da empresa é matriz; mesma raiz com outro número é filial; outra raiz é bloqueada. Filial nova é **cadastrada automaticamente**, e o Cadastro mostra a lista com apelido editável.
-   - **Só o ICMS é por filial.** Faturamento, compras, PIS/COFINS e IPI continuam somados na matriz.
+   - **Só o ICMS é por filial.** Faturamento, compras, PIS/COFINS e IPI continuam somados na matriz. *Fase 14: PIS, COFINS e IPI também são por CNPJ; faturamento e compras seguem somados (7.2).*
    - **Painel Anual:** "APURAÇÃO DE ICMS - MATRIZ - CNPJ" e, logo abaixo, uma "APURAÇÃO DE ICMS - FILIAL - CNPJ" para cada filial. Filial sem crédito, débito e saldo no ano mostra só a linha azul e "Empresa sem movimento".
    - **Lançamento:** seletor de estabelecimento que troca a seção de ICMS inteira. Mostra os importados, os ajustes e o **saldo credor inicial da filial**, que vale como saldo anterior daquele mês.
    - **Empresa do Lucro Real sem CNPJ:** a importação do **Resumo por Acumulador** é bloqueada até o CNPJ ser cadastrado. Folha, EFD e os demais documentos importam normalmente.
 
 ### 2.3 Lucro Presumido
+
+> **Removido na fase 14.** Os itens 7 a 9 (calculadora, LC 224, trava e congelamento) saíram do app: os impostos vêm do Resumo dos Impostos do Domínio (7.3). O texto fica como registro do que existiu.
 
 6. **Carga tributária calculada:** total de impostos ÷ faturamento × 100, com 2 casas decimais. Não é mais digitada.
 7. **Calculadora** (`src/data/presumido.js`):
@@ -98,7 +102,7 @@ Consequências:
   |---|---|
   | `src/data/regimes.js` | regime da empresa e aba |
   | `src/data/apuracao.js` | motor de saldo credor, usado por ICMS matriz, ICMS filial e IPI |
-  | `src/data/presumido.js` | calculadora do Presumido |
+  | `src/data/presumido.js` | calculadora do Presumido — **removido na fase 14**; no lugar, `src/data/resumo-impostos.js` lê o Resumo dos Impostos |
   | `src/data/filiais.js` | classificação de CNPJ e ICMS por estabelecimento |
 
 - **Derivados nunca são gravados.** `icmsRecolher` entra em `DERIVADOS_LANCAMENTO`. IPI e filiais são calculados na tela, sem escrever no lançamento.
@@ -133,6 +137,8 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
    | CSLL | 5.955,56 | 5.969,77 | mesma receita implícita do IRPJ |
 
    Falta a memória de cálculo do Domínio (composição da base) para saber qual regra é a certa.
+
+   **Resolvido em 11/09/2026 por decisão do escritório:** o app deixa de calcular e passa a usar os valores do próprio relatório do Domínio (7.3).
 2. **Crédito de IPI:** quais entradas creditam (a BETEL tem 78.692,62 de IPI em compra para comercialização). Falta o Resumo dos Impostos Lançados da BETEL.
 3. **Filial:** nenhum PDF de filial veio; continua sem confirmação o CNPJ do cabeçalho.
 4. **ISS:** o Resumo dos Impostos Lançados tem a linha ISS, mas veio zerada.
@@ -151,3 +157,49 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
   - IPI a recolher 300,00;
   - ICMS da filial separado do da matriz.
 - **Com login:** roteiro em `test/roteiro-fase-13.md`.
+
+---
+
+## 7. Fase 14 — ajustes pedidos em 11/09/2026
+
+**Branch:** `fase-14-ajustes-regimes` · **Estimativa:** 36–50h. Cada decisão abaixo foi confirmada por pergunta em 11/09/2026.
+
+### 7.1 Telas
+- **Barra lateral:** Lucro Real, Lucro Presumido, Simples Nacional.
+- **Painel anual (Real e Presumido):** depois de LUCRO/PREJUÍZO vêm CRÉDITOS PIS/COFINS (total da empresa), APURAÇÃO DE IPI (matriz e cada filial, só no Real) e APURAÇÃO DE ICMS (matriz e cada filial).
+- **Lançamento:** o card de créditos fica dividido. Primeiro os **impostos federais** (PIS, COFINS, IPI com a apuração); depois de uma linha, o **imposto estadual** (ICMS: importados, ajustes e apuração). O Presumido usa o mesmo layout, sem CNPJ e sem apuração de IPI.
+- **Bug corrigido:** "Gerar DRE" no Simples usava o mês do seletor do Presumido/Real (junho virava agosto).
+
+### 7.2 Lucro Real — PIS, COFINS e IPI por CNPJ
+- **O que é por CNPJ:** crédito de PIS, crédito de COFINS e crédito/débito de IPI. A matriz continua nos campos de sempre; a filial guarda os seus em `icmsFiliais[cnpj]` (nome histórico).
+- **Dropdown por imposto:** Matriz, cada filial ou **Ver todas** (soma, só leitura). Só aparece quando a empresa tem filial.
+- **Apuração de IPI por CNPJ**, com cadeia própria e saldo credor inicial da filial. Substitui "IPI só na matriz".
+- **Total da empresa:** créditos no Painel anual, no Painel do mês e no CBS = matriz + filiais. Faturamento e compras continuam somados.
+- **Importação:** EFD PIS/COFINS de filial vai para a filial e a cadastra, se nova. Empresa sem CNPJ: tudo na matriz, como antes.
+- **Filial à mão, no Cadastro:** CNPJ válido e da mesma raiz.
+  - Os meses **abertos** que já tinham Acumulador ou EFD desse CNPJ somados na matriz são separados na hora. Mês fechado não muda.
+  - Filial sem nenhum valor, digitado ou importado, pode ser removida.
+- **DRE por CNPJ:**
+  - **matriz:** vendas e impostos da empresa; créditos e CBS só da matriz;
+  - **filial:** créditos dela, ICMS a recolher e CBS; sem vendas nem impostos.
+
+### 7.3 Lucro Presumido — impostos do Resumo dos Impostos (Domínio)
+- **Saiu:** a calculadora (presunção, LC 224, trava do trimestre e congelamento de parâmetros). Os campos antigos continuam no banco, sem uso. Saíram também do Lançamento: IPI destacado nas vendas, ICMS-ST nas vendas e ICMS das devoluções de venda.
+- **Tabela:** é a do relatório, com as mesmas colunas:
+  - **Lançados:** ICMS, IPI e ISS;
+  - **Calculados:** PIS, COFINS, CSLL e IRPJ.
+- **Importação** pela aba Importar PDF (`src/data/resumo-impostos.js`).
+  - Um ou vários meses por arquivo. Relatório com só uma das tabelas mantém a outra.
+  - Leitura posicional: a coluna sai da borda direita do número.
+  - Bloqueada para empresa que não é do Presumido e para mês fechado.
+- **Valor usado:** o **Imposto a recolher** de cada linha. O ajuste manual sobrescreve. Carga = total ÷ faturamento. Sem relatório, os impostos ficam zerados.
+- **Divergência de ICMS:** se o do relatório diferir da apuração do app, a tela avisa; vale o do relatório.
+
+### 7.4 Verificação
+- **Nenhum mês fechado muda.** Em produção (só leitura, 11/09/2026), nenhuma empresa do Lucro Real tinha filial cadastrada e nenhum mês do Presumido estava fechado.
+- **Dado encontrado:** BELLA DONNA 07/2026 (aberto) tem o Acumulador da filial 0003-36 importado antes da fase 13, somado na matriz. Incluir essa filial à mão separa os valores.
+- **Leitor conferido com os PDFs reais** (mesmo pdf.js do app, 11/09/2026):
+  - VIVI KIDS 08/2026: ICMS 10.988,05, PIS 3.619,72, COFINS 16.707,09, CSLL 5.969,77, IRPJ 6.633,08, total **43.917,71**, todas as colunas no lugar;
+  - o arquivo só com os Calculados dá 32.929,66;
+  - o Resumo por Acumulador não é confundido com o relatório.
+- `npm test`, `npm run verify` e lint no baseline. Roteiro com login: `test/roteiro-fase-14.md`.

@@ -106,13 +106,15 @@ Escolhemos o primeiro por ser o único que não inventa história. Os outros doi
 
 ### 1.8 — Folha e Comparativo de filial sobrescrevem a matriz `[achado na fase 13]`
 
-**O que acontece.** O Resumo por Acumulador e o EFD de uma filial são somados à matriz. A **Folha** e o **Comparativo** de uma filial **substituem** o valor da matriz naquele mês: importar a folha da filial depois da folha da matriz apaga a folha da matriz.
+**O que acontece.** O Resumo por Acumulador e o EFD de uma filial são somados à matriz (no Lucro Real, desde a fase 14, o ICMS, o PIS/COFINS e o IPI da filial ficam na filial; faturamento e compras seguem somados). A **Folha** e o **Comparativo** de uma filial **substituem** o valor da matriz naquele mês: importar a folha da filial depois da folha da matriz apaga a folha da matriz.
 
 **Por que não corrigimos.** Não fazia parte do pedido da fase 13, e mudar a regra muda número (a folha e as compras do mês).
 
 **Custo estimado.** 2-3h.
 
-### 1.9 — Lucro Presumido: pontos da LC 224/2025 que o app não trata `[decisão da fase 13]`
+### 1.9 — Lucro Presumido: pontos da LC 224/2025 que o app não trata `[DEIXOU DE EXISTIR na fase 14]`
+
+> **Fase 14 (11/09/2026).** O app não calcula mais o Presumido: os impostos vêm do Resumo dos Impostos do Domínio, que já aplica a LC 224. Texto original:
 
 A fase 13 aplica a LC 224 pelo acumulado do ano, que é a parte obrigatória da IN RFB 2.306/2026. Três pontos ficaram de fora **por decisão do escritório**:
 
@@ -122,7 +124,9 @@ A fase 13 aplica a LC 224 pelo acumulado do ano, que é a parte obrigatória da 
 | Início ou encerramento de atividade no ano (§ 9º) | o limite anual é sempre R$ 5 mi, não proporcional | 2-3h |
 | Ano de 2026 | a LC 224 só é aplicada a partir de 2027, porque as empresas entraram no app em 08/2026 sem a receita de janeiro a julho | 3-4h (campos de receita anterior + limite especial da CSLL em 2026) |
 
-### 1.10 — Trava do trimestre do Presumido só na tela `[decisão da fase 13]`
+### 1.10 — Trava do trimestre do Presumido só na tela `[DEIXOU DE EXISTIR na fase 14]`
+
+> **Fase 14 (11/09/2026).** A trava saiu junto com a calculadora: sem cálculo trimestral no app, fechar um mês não depende dos anteriores. Texto original:
 
 **O que acontece.** O fim de trimestre só fecha com os meses anteriores fechados, mas a trava está na tela, não no banco. Quem chamasse a função de fechamento pelo console passaria. É o mesmo nível de proteção da cadeia de ICMS, que também é só da tela.
 
@@ -331,8 +335,8 @@ O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe 
 | 2.3 CSP (medida na fase 08) | Médio | 12-16h |
 | ~~1.5 Matriz e filial~~ | — | **resolvido para o Lucro Real na fase 13** |
 | 1.8 Folha/Comparativo de filial sobrescrevem a matriz | Médio | 2-3h |
-| 1.9 LC 224: dedução opcional, § 9º e 2026 (decisão do escritório) | Depende do faturamento | 2-8h por ponto |
-| 1.10 Trava do trimestre do Presumido só na tela | Baixo | 2-3h |
+| ~~1.9 LC 224: dedução opcional, § 9º e 2026~~ | — | **deixou de existir na fase 14** (impostos do Domínio) |
+| ~~1.10 Trava do trimestre do Presumido só na tela~~ | — | **deixou de existir na fase 14** |
 | 3.1 Monolito residual | Baixo | 20-30h |
 | 1.7 Fechamentos sem foto de alíquota (decisão do contador) | Depende do histórico | 0 a 6h |
 | 3.4 Interface trava no PDF | Baixo | 3-4h |
