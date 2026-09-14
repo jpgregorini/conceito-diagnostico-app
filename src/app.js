@@ -265,10 +265,20 @@ function despacharForca(ev){
   const el = ev.target;
   if(el && el.dataset && el.dataset.forca) pintarForca(el);
 }
+/* 15 — máscara na digitação (src/data/mascaras.js). Escuta na CAPTURA do document: roda antes do
+   oninput do próprio campo (drRecalc, markDirty), que então já lê o valor mascarado. */
+function aplicarMascara(ev){
+  const el=ev.target; if(!el||el.tagName!=='INPUT'||!el.dataset) return;
+  const tipo=(el.dataset.money||el.dataset.mask==='moeda')?'moeda':el.dataset.mask; if(!tipo) return;
+  const v=el.value;
+  const novo=tipo==='moeda'?(ev.inputType==='insertFromPaste'?(moedaDeTextoColado(v)||mascaraMoeda(v)):mascaraMoeda(v)):tipo==='data'?mascaraData(v):tipo==='comp'?mascaraCompetencia(v):v;
+  if(novo!==v){ el.value=novo; try{ el.setSelectionRange(novo.length,novo.length); }catch{ /* tipo de campo sem seleção */ } }
+}
 function instalarDelegacao(){
   document.body.addEventListener('click', despachar);
   document.body.addEventListener('keydown', despacharEnter);
   document.body.addEventListener('input', despacharForca);
+  document.addEventListener('input', aplicarMascara, true);   // 15 — captura: antes do oninput do campo
   document.addEventListener('keydown', (ev)=>{ if(ev.key==='Escape') fecharNav(); });
 }
 
@@ -1143,8 +1153,8 @@ function viewAuditoria(){
     <div class="rowsplit">
       <div class="field"><label>Empresa</label>
         <select id="audEmpresa"><option value="">Todas</option>${empresas.map(e=>`<option value="${escAttr(e.id)}" ${a.empresaId===e.id?'selected':''}>${esc(e.razaoSocial)}</option>`).join('')}</select></div>
-      <div class="field"><label>De</label><input id="audDe" type="date" value="${escAttr(a.de||'')}"></div>
-      <div class="field"><label>Até</label><input id="audAte" type="date" value="${escAttr(a.ate||'')}"></div>
+      <div class="field"><label>De</label><input id="audDe" value="${escAttr(isoParaData(a.de))}" data-mask="data" placeholder="dd/mm/aaaa" maxlength="10" inputmode="numeric"></div>
+      <div class="field"><label>Até</label><input id="audAte" value="${escAttr(isoParaData(a.ate))}" data-mask="data" placeholder="dd/mm/aaaa" maxlength="10" inputmode="numeric"></div>
       <div class="field" style="display:flex;align-items:flex-end"><button class="btn" data-act="auditoriaFiltrar">Filtrar</button></div>
     </div>
     <div class="hint" style="margin-top:8px">Últimos 100 eventos, do mais recente para o mais antigo. A trilha é gravada pelo servidor e <b>não pode ser alterada pelo sistema</b> — nem por administrador.</div>
@@ -1157,8 +1167,11 @@ async function carregarAuditoria(){
   const alvo=document.getElementById('audBody'); if(!alvo)return;
   const sel=document.getElementById('audEmpresa'), de=document.getElementById('audDe'), ate=document.getElementById('audAte');
   if(sel) state.aud.empresaId=sel.value||'';
-  if(de)  state.aud.de=de.value||'';
-  if(ate) state.aud.ate=ate.value||'';
+  // 15 — o campo mostra dd/mm/aaaa; a consulta continua em AAAA-MM-DD
+  const deISO=de?dataParaISO(de.value):'', ateISO=ate?dataParaISO(ate.value):'';
+  if(deISO===null||ateISO===null){ alvo.innerHTML='<div style="color:#dc2626;font-size:13px">Data inválida no filtro — use dd/mm/aaaa.</div>'; return; }
+  if(de)  state.aud.de=deISO;
+  if(ate) state.aud.ate=ateISO;
   alvo.innerHTML='<div style="color:#94a3b8;font-size:13px">Carregando…</div>';
   let linhas=[];
   try{
@@ -1532,7 +1545,7 @@ function viewHistorico(){
 }
 
 /* ============================ CADASTRO ============================ */
-function cfield(e,k,lab,ph,w){ return `<div class="field" ${w?`style="grid-column:span ${w}"`:''}><label>${lab}</label><input value="${esc(e[k])}" data-c="${k}" placeholder="${ph||''}"></div>`; }
+function cfield(e,k,lab,ph,w,attrs){ return `<div class="field" ${w?`style="grid-column:span ${w}"`:''}><label>${lab}</label><input value="${esc(e[k])}" data-c="${k}" placeholder="${ph||''}" ${attrs||''}></div>`; }   // 15 — attrs: máscara
 function viewCadastro(){
   if(state.empId && !getEmp()) return viewEmpresas();   // 2.5: guard defensivo
   const e=getEmp(); const meta=(e.metaComprasPct==null?0.5:e.metaComprasPct);
@@ -1557,7 +1570,7 @@ function viewCadastro(){
     <div class="hint">Informe o <b>saldo credor de IPI acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
     <div class="grid g4">
       <div class="field"><label>SALDO CREDOR DE IPI (implantação)</label><input value="${e.ipiImplantValor?fmtNum(e.ipiImplantValor):''}" data-c="ipiImplantValor" data-money="1" placeholder="0,00"></div>
-      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.ipiImplantComp||'')}" data-c="ipiImplantComp"></div>
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input value="${esc(chaveParaCompetencia(e.ipiImplantComp))}" data-c="ipiImplantComp" data-mask="comp" placeholder="mm/aaaa" maxlength="7" inputmode="numeric"></div>
     </div>
   </div></div>`:''}
   ${isDemais(e)?cardImplantacaoIcms(e):''}
@@ -1570,7 +1583,7 @@ function viewCadastro(){
       ${cfield(e,'razaoSocial','Razão social','',2)}${cfield(e,'ie','Inscrição estadual')}${cfield(e,'im','Inscrição municipal')}
       ${cfield(e,'cnae','CNAE principal','',2)}${cfield(e,'ramo','Ramo de atividade','',2)}
       ${cfield(e,'endereco','Endereço','',4)}
-      ${cfield(e,'dataAbertura','Data de abertura','dd/mm/aaaa')}${cfield(e,'tipoJuridico','Tipo jurídico / Natureza','LTDA / SLU / EI')}${cfield(e,'capitalSocial','Capital social')}
+      ${cfield(e,'dataAbertura','Data de abertura','dd/mm/aaaa',0,'data-mask="data" maxlength="10" inputmode="numeric"')}${cfield(e,'tipoJuridico','Tipo jurídico / Natureza','LTDA / SLU / EI')}${cfield(e,'capitalSocial','Capital social','0,00',0,'data-mask="moeda" inputmode="numeric"')}
   </div></div></div>
   <div class="card"><div class="head"><h3>Sócios</h3><button class="btn out sm" type="button" style="margin-left:auto" onclick="addSocio()">+ Sócio</button></div><div class="body"><div id="socios">${(e.socios||[]).map((s,i)=>socioBlock(s,i)).join('')||'<div style="color:#64748b;font-size:12px">Nenhum sócio cadastrado.</div>'}</div></div></div>
   <div style="display:flex;gap:10px;justify-content:space-between;position:sticky;bottom:14px"><button class="btn danger" type="button" onclick="delEmpresa()">🗑 Excluir empresa</button><button class="btn success" type="button" onclick="saveCad()">💾 Salvar cadastro</button></div>
@@ -1578,21 +1591,21 @@ function viewCadastro(){
 }
 function socioBlock(s,i){ return `<div class="socio" data-socio="${i}"><button class="btn danger sm rm" type="button" onclick="rmSocio(${i})">✕</button><div class="grid g4">
     <div class="field" style="grid-column:span 2"><label>Nome do sócio ${i+1}</label><input value="${esc(s.nome)}" data-sk="nome"></div>
-    <div class="field"><label>CPF</label><input value="${esc(s.cpf)}" data-sk="cpf"></div><div class="field"><label>Nascimento</label><input value="${esc(s.nascimento)}" data-sk="nascimento" placeholder="dd/mm/aaaa"></div>
-    <div class="field"><label>Cotas (R$)</label><input value="${esc(s.cotasValor)}" data-sk="cotasValor"></div><div class="field"><label>Cotas (%)</label><input value="${esc(s.cotasPct)}" data-sk="cotasPct"></div>
+    <div class="field"><label>CPF</label><input value="${esc(s.cpf)}" data-sk="cpf"></div><div class="field"><label>Nascimento</label><input value="${esc(s.nascimento)}" data-sk="nascimento" placeholder="dd/mm/aaaa" data-mask="data" maxlength="10" inputmode="numeric"></div>
+    <div class="field"><label>Cotas (R$)</label><input value="${esc(s.cotasValor)}" data-sk="cotasValor" data-mask="moeda" inputmode="numeric" placeholder="0,00"></div><div class="field"><label>Cotas (%)</label><input value="${esc(s.cotasPct)}" data-sk="cotasPct"></div>
     <div class="field" style="grid-column:span 2"><label>Qualificação / Endereço</label><input value="${esc(s.endereco)}" data-sk="endereco"></div></div></div>`; }
-function collectCadInto(){ const e=getEmp(); if(!e)return; document.querySelectorAll('#cadForm [data-c]').forEach(el=>{ const k=el.dataset.c; if(el.dataset.pct)e[k]=(parseNum(el.value)||0)/100; else if(el.dataset.bool)e[k]=(el.value==='1'); else if(el.dataset.money)e[k]=parseNum(el.value); else e[k]=el.value; }); const socios=[]; document.querySelectorAll('#socios [data-socio]').forEach(b=>{ const o={}; b.querySelectorAll('[data-sk]').forEach(el=>o[el.dataset.sk]=el.value); socios.push(o); }); e.socios=socios;
+function collectCadInto(){ const e=getEmp(); if(!e)return; document.querySelectorAll('#cadForm [data-c]').forEach(el=>{ const k=el.dataset.c; if(el.dataset.pct)e[k]=(parseNum(el.value)||0)/100; else if(el.dataset.bool)e[k]=(el.value==='1'); else if(el.dataset.money)e[k]=parseNum(el.value); else if(el.dataset.mask==='comp'){ const c=competenciaParaChave(el.value); if(c!==null)e[k]=c; /* 15 — incompleta não sobrescreve; saveCad avisa */ } else e[k]=el.value; }); const socios=[]; document.querySelectorAll('#socios [data-socio]').forEach(b=>{ const o={}; b.querySelectorAll('[data-sk]').forEach(el=>o[el.dataset.sk]=el.value); socios.push(o); }); e.socios=socios;
   // 15 — implantação de ICMS da filial escolhida; CNPJ e nome da filial são editados pelo botão Editar, que grava na hora
-  document.querySelectorAll('#cadForm [data-filimp]').forEach(el=>{ const i=(e.filiais||[]).findIndex(f=>f.cnpj===el.dataset.filimp); if(i<0)return; e.filiais=e.filiais.slice(); e.filiais[i]=Object.assign({},e.filiais[i],{[el.dataset.fk]: el.dataset.money?parseNum(el.value):String(el.value||'')}); }); }
+  document.querySelectorAll('#cadForm [data-filimp]').forEach(el=>{ const i=(e.filiais||[]).findIndex(f=>f.cnpj===el.dataset.filimp); if(i<0)return; let v=el.dataset.money?parseNum(el.value):String(el.value||''); if(el.dataset.mask==='comp'){ v=competenciaParaChave(el.value); if(v===null)return; } e.filiais=e.filiais.slice(); e.filiais[i]=Object.assign({},e.filiais[i],{[el.dataset.fk]:v}); }); }
 /* 15 — implantação do saldo credor de ICMS: da matriz e, no Lucro Real com filial, de cada filial (seletor). */
 function cardImplantacaoIcms(e){
   const fil=isReal(e)?(e.filiais||[]):[]; const est=fil.some(f=>f.cnpj===state.cadEstabIcms)?state.cadEstabIcms:''; const f=est?fil.find(x=>x.cnpj===est):null;
   const seletor=fil.length?`<div class="field" style="max-width:420px;margin-bottom:10px"><label>ESTABELECIMENTO</label><select onchange="trocarEstabImplantacao(this.value)">${[['','Matriz'+(e.cnpj?' — '+esc(e.cnpj):'')]].concat(fil.map(x=>[x.cnpj,'Filial '+esc(fmtCnpj14(x.cnpj))+(x.apelido?' — '+esc(x.apelido):'')])).map(([v,lab])=>`<option value="${v}" ${est===v?'selected':''}>${lab}</option>`).join('')}</select></div>`:'';
   const campos=f
     ?`<div class="field"><label>SALDO CREDOR DE ICMS DA FILIAL (implantação)</label><input value="${f.icmsImplantValor?fmtNum(f.icmsImplantValor):''}" data-filimp="${esc(f.cnpj)}" data-fk="icmsImplantValor" data-money="1" placeholder="0,00"></div>
-      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(f.icmsImplantComp||'')}" data-filimp="${esc(f.cnpj)}" data-fk="icmsImplantComp"></div>`
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input value="${esc(chaveParaCompetencia(f.icmsImplantComp))}" data-filimp="${esc(f.cnpj)}" data-fk="icmsImplantComp" data-mask="comp" placeholder="mm/aaaa" maxlength="7" inputmode="numeric"></div>`
     :`<div class="field"><label>SALDO CREDOR DE ICMS (implantação)</label><input value="${e.icmsImplantValor?fmtNum(e.icmsImplantValor):''}" data-c="icmsImplantValor" data-money="1" placeholder="0,00"></div>
-      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.icmsImplantComp||'')}" data-c="icmsImplantComp"></div>`;
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input value="${esc(chaveParaCompetencia(e.icmsImplantComp))}" data-c="icmsImplantComp" data-mask="comp" placeholder="mm/aaaa" maxlength="7" inputmode="numeric"></div>`;
   return `<div class="card"><div class="head"><h3>Implantação — Saldo credor de ICMS</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
     <div class="hint">Informe o <b>saldo credor de ICMS acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.${fil.length?' Escolha o <b>estabelecimento</b>: cada filial tem o seu saldo. Se o Lançamento da filial tiver um saldo credor inicial digitado nesse mesmo mês, vale o do Lançamento.':''}</div>
     ${seletor}<div class="grid g4">${campos}</div>
@@ -1665,7 +1678,10 @@ async function salvarEdicaoFilialDaTela(cnpjAtual){
 }
 function addSocio(){ markDirty(); collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
 function rmSocio(i){ markDirty(); collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }
-async function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selecionada.','err'); return; } collectCadInto(); if(!e.razaoSocial || !e.razaoSocial.trim()){ toast('⚠ Informe a Razão social para salvar.','err'); const inp=document.querySelector('#cadForm [data-c="razaoSocial"]'); if(inp){ inp.focus(); inp.style.borderColor='#dc2626'; } return; }
+async function saveCad(){ const e=getEmp(); if(!e){ toast('Nenhuma empresa selecionada.','err'); return; }
+  const compRuim=[...document.querySelectorAll('#cadForm [data-mask="comp"]')].find(el=>competenciaParaChave(el.value)===null);   // 15
+  if(compRuim){ toast('⚠ Competência inválida — use mm/aaaa (ex.: 08/2026).','err'); compRuim.focus(); compRuim.style.borderColor='#dc2626'; return; }
+  collectCadInto(); if(!e.razaoSocial || !e.razaoSocial.trim()){ toast('⚠ Informe a Razão social para salvar.','err'); const inp=document.querySelector('#cadForm [data-c="razaoSocial"]'); if(inp){ inp.focus(); inp.style.borderColor='#dc2626'; } return; }
   if(!await persistirEmpresa(e)) return;
   dirty=false; setTop(e); renderEmpList(); toast('Cadastro salvo ✓','ok'); }
 

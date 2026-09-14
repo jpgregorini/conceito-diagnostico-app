@@ -62,6 +62,11 @@ const G_DATA_RESUMO = ro([
   'resumoNumero', 'resumoCentavos', 'resumoLinhas', 'resumoBordas', 'parseResumoImpostos', 'aplicarResumoImpostos',
   'valoresDoResumo',
 ]);
+// FASE 15 — máscaras de digitação e conversões de data/competência.
+const G_DATA_MASCARAS = ro([
+  'mascaraMoeda', 'moedaDeTextoColado', 'mascaraData', 'mascaraCompetencia', 'competenciaParaChave',
+  'chaveParaCompetencia', 'dataParaISO', 'isoParaData',
+]);
 // Consulta de CNPJ: saiu do app.js, que continua sendo quem chama.
 const G_DATA_CNPJ = ro(['buscarCNPJ', 'fmtCnpj14', 'cnpjDvOk', 'limparCacheCNPJ']);
 const G_DATA_REPO = ro([
@@ -85,7 +90,7 @@ const G_ADMIN_IMPORTAR = ro([
   'confirmarImportacao', 'limparImportacao',
 ]);
 const G_DATA = {
-  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_RESUMO, ...G_DATA_FILIAIS, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
+  ...G_DATA_CLIENT, ...G_DATA_MAPPER, ...G_DATA_APURACAO, ...G_DATA_ICMS, ...G_DATA_REGIMES, ...G_DATA_RESUMO, ...G_DATA_FILIAIS, ...G_DATA_MASCARAS, ...G_DATA_CNPJ, ...G_DATA_FECHAMENTO,
   ...G_DATA_REPO, ...G_DATA_IMPORTACAO, ...G_ADMIN_IMPORTAR,
 };
 const G_AUTH_UI = ro([

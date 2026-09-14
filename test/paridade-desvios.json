@@ -1005,7 +1005,16 @@
         { "nome": "cancelarEdicaoFilial", "motivo": "15 — botão Cancelar da edição de filial" },
         { "nome": "salvarEdicaoFilialDaTela", "motivo": "15 — botão Salvar filial" },
         { "nome": "lerDocumentoPDF", "motivo": "15 — o Cadastro reconhece Acumulador e PIS/COFINS como a aba Importar PDF" },
-        { "nome": "cadastrarFilialPorDocumento", "motivo": "15 — Filiais › documento da filial cadastra e importa o ICMS do mês" }
+        { "nome": "cadastrarFilialPorDocumento", "motivo": "15 — Filiais › documento da filial cadastra e importa o ICMS do mês" },
+        { "nome": "mascaraMoeda", "motivo": "15 — máscara de valor em reais na digitação" },
+        { "nome": "moedaDeTextoColado", "motivo": "15 — valor colado respeita a casa decimal" },
+        { "nome": "mascaraData", "motivo": "15 — máscara dd/mm/aaaa" },
+        { "nome": "mascaraCompetencia", "motivo": "15 — máscara mm/aaaa" },
+        { "nome": "competenciaParaChave", "motivo": "15 — competência digitada vira AAAA-MM" },
+        { "nome": "chaveParaCompetencia", "motivo": "15 — AAAA-MM mostrado como mm/aaaa" },
+        { "nome": "dataParaISO", "motivo": "15 — filtro da auditoria digitado em dd/mm/aaaa" },
+        { "nome": "isoParaData", "motivo": "15 — filtro da auditoria mostrado em dd/mm/aaaa" },
+        { "nome": "aplicarMascara", "motivo": "15 — listener único de máscara na digitação" }
       ],
       "funcoesAdicionadasRevogadas": [
         { "nome": "leitorIpiFilial", "motivo": "15 — só o ICMS é por filial; o IPI de filial soma na matriz" },

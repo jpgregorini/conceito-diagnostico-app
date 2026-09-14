@@ -58,6 +58,8 @@ const FONTES_APP = [
   // Consulta de CNPJ. Não depende de nada e nada depende dela além do
   // app.js, então a posição só precisa ser antes dele.
   'src/data/cnpj.js',
+  // FASE 15 — máscaras de digitação (valor, data, competência). Pura; o app.js lê.
+  'src/data/mascaras.js',
   // FASE 06 — depende de compDeChave (mapper) e é lido pelo app.js.
   'src/data/fechamento.js',
   // FASE 07 — regra pura da migração; usa compDeChave e o mapper, e é lida
