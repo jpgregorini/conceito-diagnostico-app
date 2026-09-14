@@ -207,6 +207,7 @@ const ACOES_CLIQUE = {
   editarFilial:  (el)=> editarFilialDaTela(el.dataset.cnpj),       // 15 — editar CNPJ e nome da filial
   cancelarEdicaoFilial: ()=> cancelarEdicaoFilial(),
   salvarEdicaoFilial:   (el)=> salvarEdicaoFilialDaTela(el.dataset.cnpj),
+  escolherDocFilial:    ()=> { const i=$('#docFilialFile'); if(i) i.click(); },   // 15 — documento da filial
   // FASE 04 — telas de autenticação e administração de usuários. Entram na
   // MESMA tabela dos demais cliques de propósito: a variante de referência
   // resolvia isso com onclick interpolado, que foi o que a fase 02 eliminou.
@@ -1561,8 +1562,8 @@ function viewCadastro(){
   </div></div>`:''}
   ${isDemais(e)?cardImplantacaoIcms(e):''}
   ${isReal(e)?cardFiliais(e):''}
-  <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">
-    <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
+  <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Acumulador · PIS/COFINS · Cartão CNPJ</span></div><div class="body">
+    <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b>, <b>Resumo por Acumulador</b> (matriz ou filial), <b>Demonstrativo PIS/COFINS</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
     <div id="cadPdfStatus" style="margin-top:10px;font-size:12px;color:#64748b"></div>
   </div></div>
   <div class="card"><div class="head"><h3>Dados complementares</h3></div><div class="body"><div class="grid g4">
@@ -1613,8 +1614,9 @@ function cardFiliais(e){
         <button class="btn out sm" type="button" data-act="editarFilial" data-cnpj="${esc(f.cnpj)}" title="Editar CNPJ e nome">✏️ Editar</button>
         <button class="btn danger sm" type="button" data-act="removerFilial" data-cnpj="${esc(f.cnpj)}" title="Remover filial">✕ Remover</button></div>`;
   return `<div class="card"><div class="head"><h3>Filiais</h3><span class="pill">ICMS por filial</span></div><div class="body">
-    <div class="hint">Filiais são cadastradas <b>automaticamente</b> quando chega um Resumo por Acumulador de CNPJ da mesma raiz, ou à mão, aqui embaixo. Só o <b>ICMS</b> é lançado por filial; faturamento, compras, PIS, COFINS e IPI continuam somados na matriz. Editar e remover gravam na hora.</div>
+    <div class="hint">Filiais são cadastradas <b>automaticamente</b> quando chega um Resumo por Acumulador de CNPJ da mesma raiz, pelo documento da filial ou à mão, aqui embaixo. Só o <b>ICMS</b> é lançado por filial; faturamento, compras, PIS, COFINS e IPI continuam somados na matriz. Editar e remover gravam na hora.</div>
     ${fil.length?fil.map(linha).join(''):'<div style="color:#64748b;font-size:12px">Nenhuma filial cadastrada ainda.</div>'}
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px"><button class="btn out sm" type="button" data-act="escolherDocFilial">📄 Cadastrar filial por documento</button><input type="file" id="docFilialFile" accept="application/pdf" style="display:none"><span id="docFilialStatus" style="font-size:12px;color:#64748b">Envie o <b>Resumo por Acumulador da filial</b>: o app lê o CNPJ, cadastra a filial e importa o ICMS do mês.</span></div>
     <div class="rowsplit" style="margin-top:10px"><div class="field"><label>Incluir filial à mão (CNPJ)</label><input id="novaFilialCnpj" placeholder="00.000.000/0000-00" maxlength="18"></div><button class="btn out sm" type="button" data-act="incluirFilial" style="align-self:flex-end">+ Incluir filial</button></div>
   </div></div>`;
 }
@@ -1754,40 +1756,88 @@ function delEmpresa(){ const e=getEmp(); if(!e)return;
     state.empId=null; state.nav='cad-empresas'; descartarRascunho(); dirty=false;
     renderSideNav(); renderTop(); render(); toast('Empresa excluída.'); });
   $('#mMsg').style.whiteSpace='pre-wrap'; }
-function initCadPdf(){ const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if(!drop)return;
+function initCadPdf(){ const df=$('#docFilialFile'); if(df) df.onchange=ev=>{ if(ev.target.files.length)cadastrarFilialPorDocumento(ev.target.files[0]); ev.target.value=''; };   // 15
+  const drop=$('#cadDrop'); const file=$('#cadPdfFile'); if(!drop)return;
   drop.onclick=()=>file.click();
   file.onchange=ev=>{ if(ev.target.files.length)readCadPDFs(ev.target.files); ev.target.value=''; };
   ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag');}));
   ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag');}));
   drop.addEventListener('drop',e=>{ const fs=[...e.dataTransfer.files].filter(f=>f.type==='application/pdf'); if(fs.length)readCadPDFs(fs); else toast('Solte um ou mais PDFs.','err'); }); }
+/* 15 — reconhece o documento como a aba Importar PDF: Resumo dos Impostos, Resumo por Acumulador e
+   Demonstrativo PIS/COFINS pela leitura posicional; os demais pelo texto (parseDoc). Antes, o Cadastro
+   só usava parseDoc: o Acumulador caía no leitor de Cartão CNPJ e o da filial trocava o CNPJ da empresa. */
+async function lerDocumentoPDF(f){
+  const text=await pdfText(f);
+  if(/RESUMO\s+DOS\s+IMPOSTOS\s+(LAN[ÇC]ADOS|CALCULADOS)/i.test(text)) return {text, o:parseResumoImpostos(await pdfPositions(f))};
+  if(/RESUMO POR ACUMULADOR/i.test(text)) return {text, o:parseAcumulador(await pdfPositions(f))};
+  if(/Cr[ée]dito para o Per[íi]odo Seguinte|DEMONSTRATIVO DA APURA[ÇC][ÃA]O DO (PIS|COFINS)/i.test(text)){ const pages=await pdfPositions(f); return {text, o:parseEFDPisCofins(pages.map(p=>reconstructRows(p).join(' ')).join(' '))}; }
+  return {text, o:parseDoc(text, f.name)};
+}
+/* 15 — Filiais › documento da filial: o Resumo por Acumulador dela cadastra a filial e importa o ICMS do
+   mês (faturamento e compras somam na matriz, como na aba Importar PDF). Mês fechado: só cadastra. */
+async function cadastrarFilialPorDocumento(f){
+  const e=getEmp(); if(!e)return; const st=$('#docFilialStatus');
+  const falha=msg=>{ const s=$('#docFilialStatus'); if(s)s.innerHTML='<span style="color:#dc2626;font-weight:600">⛔ '+esc(msg)+'</span>'; toast('⛔ '+msg,'err'); };
+  if(!window.pdfjsLib) return falha('Leitor de PDF não carregou (sem internet).');
+  if(st) st.textContent='Lendo "'+f.name+'"...';
+  let o=null; try{ o=(await lerDocumentoPDF(f)).o; }catch(err){ console.error(err); }
+  if(!o || o.tipo!=='acumulador') return falha('Envie o Resumo por Acumulador da filial (Domínio).');
+  const c=classificarCnpjDoc(e.cnpj,o.cnpj);
+  if(c==='sem-cnpj-empresa') return falha('Cadastre o CNPJ da empresa antes de incluir filial.');
+  if(c==='sem-cnpj-doc') return falha('Não encontrei o CNPJ no documento.');
+  if(c==='raiz-diferente') return falha('O CNPJ do documento ('+o.cnpj+') é de outra raiz. A filial precisa ter a mesma raiz da empresa.');
+  if(c==='matriz') return falha('Este é o Resumo por Acumulador da própria empresa (matriz). Use "Preencher a partir de PDF" ou a aba Importar PDF.');
+  if(o.mes==null) return falha('Não identifiquei o período no documento.');
+  collectCadInto();
+  const cnpj=normCnpj(o.cnpj); const nova=!(e.filiais||[]).some(x=>x.cnpj===cnpj);
+  const l=(e.lancamentos||{})[keyMes(o.ano,o.mes)]; const fechado=!!(l&&l.fechamento&&l.fechamento.fechado);
+  if(nova) e.filiais=garantirFilial(e.filiais,cnpj).filiais;
+  const r=fechado?null:applyDocMes(e,o); const importou=!fechado&&!(r&&r.bloqueado);
+  if(!await persistirEmpresa(e)) return;
+  if(importou && !await persistirLancamento(e,o.ano,o.mes)) return;
+  const per=MESES[o.mes]+'/'+o.ano;
+  const msg='Filial '+fmtCnpj14(cnpj)+(nova?' cadastrada':' já estava cadastrada')+(importou?' — ICMS de '+per+' importado ✓':' — '+per+' está FECHADO, o ICMS não foi importado');
+  toast(msg, importou?'ok':'err'); render();
+  const s2=$('#docFilialStatus'); if(s2) s2.innerHTML='<span style="color:'+(importou?'#0f766e':'#b45309')+';font-weight:600">'+esc(msg)+'</span>';
+}
 async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]); if(files.length<2)return;
-  const e=getEmp(); let extra=0; const comps=[];
-  for(let i=1;i<files.length;i++){ try{ const text=await pdfText(files[i]); const o=parseDoc(text, files[i].name); if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj))){ const r=applyDocMes(e,o); if(!(r&&r.bloqueado)){ comps.push([o.ano,o.mes]); extra++; } }   /* só o mesmo CNPJ: parseDoc não lê o Acumulador, então uma filial aqui seria Folha/Comparativo sobrescrevendo a matriz; mês bloqueado não conta */ }catch(err){ console.error('PDF em lote', err); } }
-  if(extra){ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} mês(es) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' mês(es) importado(s) ✓','ok'); } }
+  const e=getEmp(); let extra=0; const comps=[]; const nFil=(e.filiais||[]).length;
+  for(let i=1;i<files.length;i++){ try{ const {o}=await lerDocumentoPDF(files[i]);
+      /* 15 — Acumulador, EFD e Resumo dos Impostos aceitam matriz e filial da mesma raiz (applyDocMes separa o ICMS da filial);
+         Folha e Comparativo seguem só do mesmo CNPJ, porque sobrescrevem o mês da matriz. Mês bloqueado não conta. */
+      const doGrupo=o&&(o.tipo==='acumulador'||o.tipo==='efdpiscofins'||o.tipo==='resumoimpostos');
+      if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj) || (doGrupo && cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)))){ const r=applyDocMes(e,o); if(!(r&&r.bloqueado)){ (o.tipo==='resumoimpostos'?o.competencias.map(c=>[c.ano,c.mes]):[[o.ano,o.mes]]).forEach(c=>comps.push(c)); extra++; } }
+    }catch(err){ console.error('PDF em lote', err); } }
+  if((e.filiais||[]).length!==nFil && !await persistirEmpresa(e)) return;   // filial nova antes dos meses
+  if(extra){ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} documento(s) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' documento(s) importado(s) ✓','ok'); } }
 async function readCadPDF(f){
   const st=$('#cadPdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet). Preencha manualmente.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
-  try{ const buf=await f.arrayBuffer(); const pdf=await pdfjsLib.getDocument({data:buf}).promise; let text=''; for(let p=1;p<=pdf.numPages;p++){ const pg=await pdf.getPage(p); const c=await pg.getTextContent(); text+=c.items.map(i=>i.str).join(' ')+'\n'; }
+  try{ const lido=await lerDocumentoPDF(f); const text=lido.text;
     collectCadInto();
-    const pg=parseDoc(text, f.name);
-    if(pg){  // ---- documento reconhecido (PGDAS-D / Domínio / Comparativo) ----
+    const pg=lido.o;
+    if(pg){  // ---- documento reconhecido (PGDAS-D / Domínio / Comparativo / Acumulador / PIS-COFINS / Resumo dos Impostos) ----
       const existente=db.empresas.find(x=>x.id!==state.empId && pg.cnpj && normCnpj(x.cnpj)===normCnpj(pg.cnpj));
       let alvo=getEmp();
       const ehBranco = alvo && !alvo.razaoSocial && semLancamentoReal(alvo);
       if(existente){ if(ehBranco){ await descartarEmpresaEmBranco(getEmp()); } state.empId=existente.id; alvo=existente; }
+      const nFil=(alvo.filiais||[]).length;
+      const daFilial=pg.tipo==='acumulador'&&isReal(alvo)&&classificarCnpjDoc(alvo.cnpj,pg.cnpj)==='filial';   // 15 — o Acumulador da filial separa o ICMS e não mexe no CNPJ da empresa
       applyDocCadastro(alvo,pg);
       const bloq=applyDocMes(alvo,pg); const bloqueado=!!(bloq&&bloq.bloqueado);   // mês bloqueado (fechado, outra raiz de CNPJ): o cadastro grava, o mês não
+      const compsDoc=pg.tipo==='resumoimpostos'?(pg.competencias||[]).map(c=>[c.ano,c.mes]):(pg.mes!=null?[[pg.ano,pg.mes]]:[]);
       if(pg.mes!=null && !bloqueado){ state.ano=pg.ano; state.mes=pg.mes; }
       if(!await persistirEmpresa(alvo)) return;
-      if(pg.mes!=null && !bloqueado && !await persistirLancamento(alvo,pg.ano,pg.mes)) return;
+      if(compsDoc.length && !bloqueado && !await persistirCompetencias(alvo,compsDoc)) return;
       renderEmpList(); setTop(alvo); render();
       const st2=$('#cadPdfStatus');
-      if(bloqueado){ const motivo=bloq.motivo==='fechado'?(MESES[pg.mes]+'/'+pg.ano+' está FECHADO — reabra para atualizar'):bloq.motivo==='cnpj'?('o CNPJ '+pg.cnpj+' é de raiz diferente da empresa'):'cadastre o CNPJ da empresa antes de importar';
+      if(bloqueado){ const motivo=bloq.motivo==='fechado'?(MESES[pg.mes]+'/'+pg.ano+' está FECHADO — reabra para atualizar'):bloq.motivo==='cnpj'?('o CNPJ '+pg.cnpj+' é de raiz diferente da empresa'):bloq.motivo==='regime'?'o Resumo dos Impostos só vale para empresas do Lucro Presumido':'cadastre o CNPJ da empresa antes de importar';
         if(st2)st2.innerHTML=`<div style="color:#dc2626;font-weight:600">⛔ ${esc(pg.tipoNome)} reconhecido, mas o mês não foi importado: ${esc(motivo)}.</div>`;
         toast('⛔ Mês não importado: '+esc(motivo),'err'); return; }
+      const filialTxt=daFilial?`<div class="hint" style="border-left-color:#2563eb;color:#1e3a8a;background:#eff6ff">🏢 <b>Filial ${esc(fmtCnpj14(normCnpj(pg.cnpj)))}</b>${(alvo.filiais||[]).length!==nFil?' <b>cadastrada</b>':''}: ICMS separado na filial; faturamento e compras somados à matriz.</div>`:'';
       const acoes=(pg.mes!=null)?`<div style="margin-top:10px;display:flex;gap:8px"><button class="btn success sm" onclick="setView('painel')">Ver painel de ${MESES[pg.mes]}/${pg.ano}</button><button class="btn out sm" onclick="setView('lancamento')">Conferir lançamento</button></div>`:'';
-      if(st2)st2.innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido${existente?' — empresa já existia, dados atualizados':''}.</div>`+docResumo(pg)+acoes;
-      toast('Importado: '+pg.tipoNome+(pg.mes!=null?' · '+MESES[pg.mes]+'/'+pg.ano:'')+' ✓','ok');
+      if(st2)st2.innerHTML=`<div style="color:#0f766e;font-weight:600;margin-bottom:8px">✓ ${esc(pg.tipoNome)} reconhecido${existente?' — empresa já existia, dados atualizados':''}.</div>`+filialTxt+docResumo(pg)+acoes;
+      toast('Importado: '+pg.tipoNome+(daFilial?' (filial)':'')+(pg.mes!=null?' · '+MESES[pg.mes]+'/'+pg.ano:'')+' ✓','ok');
       return;
     }
     // ---- fallback: Cartão CNPJ / Contrato Social ----

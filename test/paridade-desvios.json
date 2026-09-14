@@ -1003,7 +1003,9 @@
         { "nome": "cardFiliais", "motivo": "15 — lista de filiais com editar e remover" },
         { "nome": "editarFilialDaTela", "motivo": "15 — botão Editar da filial" },
         { "nome": "cancelarEdicaoFilial", "motivo": "15 — botão Cancelar da edição de filial" },
-        { "nome": "salvarEdicaoFilialDaTela", "motivo": "15 — botão Salvar filial" }
+        { "nome": "salvarEdicaoFilialDaTela", "motivo": "15 — botão Salvar filial" },
+        { "nome": "lerDocumentoPDF", "motivo": "15 — o Cadastro reconhece Acumulador e PIS/COFINS como a aba Importar PDF" },
+        { "nome": "cadastrarFilialPorDocumento", "motivo": "15 — Filiais › documento da filial cadastra e importa o ICMS do mês" }
       ],
       "funcoesAdicionadasRevogadas": [
         { "nome": "leitorIpiFilial", "motivo": "15 — só o ICMS é por filial; o IPI de filial soma na matriz" },
