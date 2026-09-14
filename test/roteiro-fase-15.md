@@ -59,7 +59,8 @@ Para cada passo, anote **passou / falhou** e, se falhou, o que apareceu na tela.
 
 11. **Painel anual 2026.**
     - Esperado:
-      - existe **APURAÇÃO DE IPI - MATRIZ** e não existe mais "APURAÇÃO DE IPI - FILIAL";
+      - o bloco se chama só **APURAÇÃO DE IPI** (sem "MATRIZ - CNPJ") e não existe mais "APURAÇÃO DE IPI - FILIAL";
+      - CRÉDITO DE PIS e CRÉDITO DE COFINS são os da empresa inteira (**51.991,86** e **239.477,65** em agosto);
       - continuam **APURAÇÃO DE ICMS - MATRIZ** e **APURAÇÃO DE ICMS - FILIAL - 42.713.428/0002-02 (Loja 2)**.
 12. **Painel do mês › AGOSTO/2026 › Gerar DRE.**
     - Esperado:

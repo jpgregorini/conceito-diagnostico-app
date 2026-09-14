@@ -219,6 +219,7 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
   - apuração de IPI por filial e saldo credor inicial de IPI da filial;
   - EFD PIS/COFINS de filial indo para a filial (volta a somar na matriz).
 - **Continua:** o seletor do ICMS (Matriz, cada filial, Ver todas) e o bloco de ICMS de cada filial no Painel anual.
+- **Painel anual:** o bloco de IPI se chama só **APURAÇÃO DE IPI** (sem "MATRIZ - CNPJ", pedido de 14/09/2026). Ele e as linhas de PIS, COFINS, CBS e dos impostos pela carga mostram a empresa inteira: a importação de filial soma na matriz, e o IPI digitado no Lançamento é o total. Só o ICMS aparece por estabelecimento.
 - **Produção (só leitura, 14/09/2026):** nenhuma filial tinha PIS, COFINS ou IPI gravados; nada a migrar. Só a EMPERIAL tem filial, com 1 mês.
 
 ### 8.2 DRE único

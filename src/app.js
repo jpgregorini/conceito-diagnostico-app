@@ -900,7 +900,7 @@ function viewDemaisHistorico(){
     [GRP,'CRÉDITOS PIS / COFINS'],
     ['creditoPIS','CRÉDITO DE PIS'],['creditoCOFINS','CRÉDITO DE COFINS'],
     ['cbs','CBS A TRANSPORTAR'],
-    ...(apIPI?[[GRP,'APURAÇÃO DE IPI - MATRIZ'+(normCnpj(e.cnpj)?' - '+esc(fmtCnpj14(normCnpj(e.cnpj))):'')],['ipi:saldoAnt','SALDO IPI'],['ipi:credito','CRÉDITOS IPI DO MÊS'],['ipi:debito','DÉBITO IPI DO MÊS'],['ipi:recolher','IPI A RECOLHER'],['ipi:transportar','IPI A TRANSPORTAR']]:[]),    [GRP,tituloICMS],
+    ...(apIPI?[[GRP,'APURAÇÃO DE IPI' /* 15 — sem "MATRIZ - CNPJ": o IPI é da empresa, matriz e filiais somadas */],['ipi:saldoAnt','SALDO IPI'],['ipi:credito','CRÉDITOS IPI DO MÊS'],['ipi:debito','DÉBITO IPI DO MÊS'],['ipi:recolher','IPI A RECOLHER'],['ipi:transportar','IPI A TRANSPORTAR']]:[]),    [GRP,tituloICMS],
     ['icmsSaldoAnt','SALDO CREDOR MÊS ANTERIOR'],
     ['creditoICMSmes','CRÉDITO DE ICMS DO MÊS'],['creditoIcmsRemDevol','CRÉDITO DE ICMS REM./DEVOL.'],['outrosCreditosICMS','OUTROS CRÉDITOS DE ICMS'],['icmsDebitoTotal','(−) DÉBITO DE ICMS DO MÊS'],['icmsRecolher',rotuloRecolher],['creditoICMS','ICMS A TRANSPORTAR'],
     ...filiais.flatMap((f,i)=>{ const t='APURAÇÃO DE ICMS - FILIAL - '+esc(fmtCnpj14(f.cnpj))+(f.apelido?' ('+esc(f.apelido)+')':'');
