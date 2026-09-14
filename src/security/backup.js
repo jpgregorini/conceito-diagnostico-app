@@ -105,6 +105,11 @@ function validarBackup(d, opcoes) {
           return reprova(`${onde}.filiais[${f}]`, 'cada filial precisa de um CNPJ com 14 dígitos');
         if (fil.apelido !== undefined && !(typeof fil.apelido === 'string' && fil.apelido.length <= 200))
           return reprova(`${onde}.filiais[${f}].apelido`, 'precisa ser texto de até 200 caracteres');
+        // FASE 15 — implantação do saldo credor de ICMS da filial, no Cadastro
+        if (fil.icmsImplantValor != null && !(typeof fil.icmsImplantValor === 'number' && Number.isFinite(fil.icmsImplantValor)))
+          return reprova(`${onde}.filiais[${f}].icmsImplantValor`, 'precisa ser um número');
+        if (fil.icmsImplantComp != null && fil.icmsImplantComp !== '' && !COMPETENCIA_VALIDA.test(String(fil.icmsImplantComp)))
+          return reprova(`${onde}.filiais[${f}].icmsImplantComp`, 'a competência precisa estar no formato AAAA-MM');
       }
     }
 

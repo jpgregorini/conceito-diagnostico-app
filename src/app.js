@@ -204,6 +204,9 @@ const ACOES_CLIQUE = {
   irParaDiag:    (el)=> irParaDiag(el.dataset.id, el.dataset.ano, el.dataset.comp),
   incluirFilial: ()=> incluirFilialDaTela(),                       // 14 — filial à mão no Cadastro
   removerFilial: (el)=> removerFilialDaTela(el.dataset.cnpj),
+  editarFilial:  (el)=> editarFilialDaTela(el.dataset.cnpj),       // 15 — editar CNPJ e nome da filial
+  cancelarEdicaoFilial: ()=> cancelarEdicaoFilial(),
+  salvarEdicaoFilial:   (el)=> salvarEdicaoFilialDaTela(el.dataset.cnpj),
   // FASE 04 — telas de autenticação e administração de usuários. Entram na
   // MESMA tabela dos demais cliques de propósito: a variante de referência
   // resolvia isso com onclick interpolado, que foi o que a fase 02 eliminou.
@@ -1549,13 +1552,6 @@ function viewCadastro(){
     </div>
     <div id="cnpjStatus" style="margin-top:8px;font-size:12px;color:#64748b">Consulta a <b>BrasilAPI</b> (base da Receita) e preenche razão social, CNAE, natureza jurídica, abertura, <b>endereço completo</b>, capital social e sócios. <b>O número consultado sai do escritório</b> — é um serviço gratuito de terceiro, com limite de consultas por minuto. Nada é gravado sem você clicar em Salvar.</div>
   </div></div>
-  ${isDemais(e)?`<div class="card"><div class="head"><h3>Implantação — Saldo credor de ICMS</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
-    <div class="hint">Informe o <b>saldo credor de ICMS acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
-    <div class="grid g4">
-      <div class="field"><label>SALDO CREDOR DE ICMS (implantação)</label><input value="${e.icmsImplantValor?fmtNum(e.icmsImplantValor):''}" data-c="icmsImplantValor" data-money="1" placeholder="0,00"></div>
-      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.icmsImplantComp||'')}" data-c="icmsImplantComp"></div>
-    </div>
-  </div></div>`:''}
   ${isReal(e)?`<div class="card"><div class="head"><h3>Implantação — Saldo credor de IPI</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
     <div class="hint">Informe o <b>saldo credor de IPI acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.</div>
     <div class="grid g4">
@@ -1563,11 +1559,8 @@ function viewCadastro(){
       <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.ipiImplantComp||'')}" data-c="ipiImplantComp"></div>
     </div>
   </div></div>`:''}
-  ${isReal(e)?`<div class="card"><div class="head"><h3>Filiais</h3><span class="pill">ICMS por filial</span></div><div class="body">
-    <div class="hint">Filiais são cadastradas <b>automaticamente</b> quando chega um PDF de CNPJ da mesma raiz, ou à mão, aqui embaixo. Só o <b>ICMS</b> é lançado por filial; faturamento, compras, PIS, COFINS e IPI continuam somados na matriz. Só dá para remover filial sem nenhum valor lançado.</div>
-    ${(e.filiais||[]).length?`<div class="grid g4">${e.filiais.map((f,i)=>`<div class="field"><label>Filial ${esc(fmtCnpj14(f.cnpj))}${filialTemValor(e.lancamentos,f.cnpj)?'':` <button class="btn danger sm" type="button" data-act="removerFilial" data-cnpj="${esc(f.cnpj)}" title="Remover filial sem valores">✕</button>`}</label><input value="${esc(f.apelido||'')}" data-fil="${i}" placeholder="Apelido (ex.: Loja Centro)" maxlength="200"></div>`).join('')}</div>`:'<div style="color:#64748b;font-size:12px">Nenhuma filial cadastrada ainda.</div>'}
-    <div class="rowsplit" style="margin-top:10px"><div class="field"><label>Incluir filial à mão (CNPJ)</label><input id="novaFilialCnpj" placeholder="00.000.000/0000-00" maxlength="18"></div><button class="btn out sm" type="button" data-act="incluirFilial" style="align-self:flex-end">+ Incluir filial</button></div>
-  </div></div>`:''}
+  ${isDemais(e)?cardImplantacaoIcms(e):''}
+  ${isReal(e)?cardFiliais(e):''}
   <div class="card"><div class="head"><h3>📄 Preencher a partir de PDF</h3><span class="pill">PGDAS-D · Domínio · Cartão CNPJ</span></div><div class="body">
     <div class="drop" id="cadDrop"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 20h16"/></svg><div><b>Arraste um ou vários PDFs</b> ou clique para escolher</div><div style="font-size:11px;margin-top:4px">Aceita <b>PGDAS-D</b>, <b>Relatório Domínio</b>, <b>Comparativo</b> ou <b>Cartão CNPJ</b>. O 1º preenche o cadastro; vários lançam os meses de uma vez.</div></div>
     <div id="cadPdfStatus" style="margin-top:10px;font-size:12px;color:#64748b"></div>
@@ -1588,8 +1581,43 @@ function socioBlock(s,i){ return `<div class="socio" data-socio="${i}"><button c
     <div class="field"><label>Cotas (R$)</label><input value="${esc(s.cotasValor)}" data-sk="cotasValor"></div><div class="field"><label>Cotas (%)</label><input value="${esc(s.cotasPct)}" data-sk="cotasPct"></div>
     <div class="field" style="grid-column:span 2"><label>Qualificação / Endereço</label><input value="${esc(s.endereco)}" data-sk="endereco"></div></div></div>`; }
 function collectCadInto(){ const e=getEmp(); if(!e)return; document.querySelectorAll('#cadForm [data-c]').forEach(el=>{ const k=el.dataset.c; if(el.dataset.pct)e[k]=(parseNum(el.value)||0)/100; else if(el.dataset.bool)e[k]=(el.value==='1'); else if(el.dataset.money)e[k]=parseNum(el.value); else e[k]=el.value; }); const socios=[]; document.querySelectorAll('#socios [data-socio]').forEach(b=>{ const o={}; b.querySelectorAll('[data-sk]').forEach(el=>o[el.dataset.sk]=el.value); socios.push(o); }); e.socios=socios;
-  // 13.E — só o apelido da filial é editável; o CNPJ vem do PDF
-  document.querySelectorAll('#cadForm [data-fil]').forEach(el=>{ const i=+el.dataset.fil; if(Array.isArray(e.filiais)&&e.filiais[i]) e.filiais[i]=Object.assign({},e.filiais[i],{apelido:String(el.value||'').slice(0,200)}); }); }
+  // 15 — implantação de ICMS da filial escolhida; CNPJ e nome da filial são editados pelo botão Editar, que grava na hora
+  document.querySelectorAll('#cadForm [data-filimp]').forEach(el=>{ const i=(e.filiais||[]).findIndex(f=>f.cnpj===el.dataset.filimp); if(i<0)return; e.filiais=e.filiais.slice(); e.filiais[i]=Object.assign({},e.filiais[i],{[el.dataset.fk]: el.dataset.money?parseNum(el.value):String(el.value||'')}); }); }
+/* 15 — implantação do saldo credor de ICMS: da matriz e, no Lucro Real com filial, de cada filial (seletor). */
+function cardImplantacaoIcms(e){
+  const fil=isReal(e)?(e.filiais||[]):[]; const est=fil.some(f=>f.cnpj===state.cadEstabIcms)?state.cadEstabIcms:''; const f=est?fil.find(x=>x.cnpj===est):null;
+  const seletor=fil.length?`<div class="field" style="max-width:420px;margin-bottom:10px"><label>ESTABELECIMENTO</label><select onchange="trocarEstabImplantacao(this.value)">${[['','Matriz'+(e.cnpj?' — '+esc(e.cnpj):'')]].concat(fil.map(x=>[x.cnpj,'Filial '+esc(fmtCnpj14(x.cnpj))+(x.apelido?' — '+esc(x.apelido):'')])).map(([v,lab])=>`<option value="${v}" ${est===v?'selected':''}>${lab}</option>`).join('')}</select></div>`:'';
+  const campos=f
+    ?`<div class="field"><label>SALDO CREDOR DE ICMS DA FILIAL (implantação)</label><input value="${f.icmsImplantValor?fmtNum(f.icmsImplantValor):''}" data-filimp="${esc(f.cnpj)}" data-fk="icmsImplantValor" data-money="1" placeholder="0,00"></div>
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(f.icmsImplantComp||'')}" data-filimp="${esc(f.cnpj)}" data-fk="icmsImplantComp"></div>`
+    :`<div class="field"><label>SALDO CREDOR DE ICMS (implantação)</label><input value="${e.icmsImplantValor?fmtNum(e.icmsImplantValor):''}" data-c="icmsImplantValor" data-money="1" placeholder="0,00"></div>
+      <div class="field"><label>COMPETÊNCIA INICIAL</label><input type="month" value="${esc(e.icmsImplantComp||'')}" data-c="icmsImplantComp"></div>`;
+  return `<div class="card"><div class="head"><h3>Implantação — Saldo credor de ICMS</h3><span class="pill">Só na 1ª apuração</span></div><div class="body">
+    <div class="hint">Informe o <b>saldo credor de ICMS acumulado</b> que a empresa trazia ao começar a usar o app, e a <b>competência</b> a partir da qual o app faz a apuração. Esse saldo entra como "saldo anterior" da 1ª competência; dos meses seguintes em diante ele é calculado automaticamente.${fil.length?' Escolha o <b>estabelecimento</b>: cada filial tem o seu saldo. Se o Lançamento da filial tiver um saldo credor inicial digitado nesse mesmo mês, vale o do Lançamento.':''}</div>
+    ${seletor}<div class="grid g4">${campos}</div>
+  </div></div>`;
+}
+function trocarEstabImplantacao(v){ collectCadInto(); state.cadEstabIcms=v||''; render(); }
+/* 15 — lista de filiais com editar (CNPJ e nome) e remover; os dois gravam na hora. */
+function cardFiliais(e){
+  const fil=e.filiais||[]; const lin='display:flex;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid #e2e8f0;';
+  const linha=f=>state.editFilial===f.cnpj
+    ?`<div style="${lin}align-items:flex-end">
+        <div class="field" style="margin:0"><label>CNPJ da filial</label><input id="editFilCnpj" value="${esc(fmtCnpj14(f.cnpj))}" maxlength="18"></div>
+        <div class="field" style="margin:0;flex:1;min-width:180px"><label>Nome da filial</label><input id="editFilApelido" value="${esc(f.apelido||'')}" maxlength="200" placeholder="ex.: Loja Centro"></div>
+        <button class="btn success sm" type="button" data-act="salvarEdicaoFilial" data-cnpj="${esc(f.cnpj)}">Salvar filial</button>
+        <button class="btn out sm" type="button" data-act="cancelarEdicaoFilial">Cancelar</button></div>`
+    :`<div style="${lin}align-items:center">
+        <span style="font-weight:700;min-width:160px">${esc(fmtCnpj14(f.cnpj))}</span>
+        <span style="flex:1;min-width:120px;color:${f.apelido?'#0f172a':'#94a3b8'}">${f.apelido?esc(f.apelido):'sem nome'}</span>
+        <button class="btn out sm" type="button" data-act="editarFilial" data-cnpj="${esc(f.cnpj)}" title="Editar CNPJ e nome">✏️ Editar</button>
+        <button class="btn danger sm" type="button" data-act="removerFilial" data-cnpj="${esc(f.cnpj)}" title="Remover filial">✕ Remover</button></div>`;
+  return `<div class="card"><div class="head"><h3>Filiais</h3><span class="pill">ICMS por filial</span></div><div class="body">
+    <div class="hint">Filiais são cadastradas <b>automaticamente</b> quando chega um Resumo por Acumulador de CNPJ da mesma raiz, ou à mão, aqui embaixo. Só o <b>ICMS</b> é lançado por filial; faturamento, compras, PIS, COFINS e IPI continuam somados na matriz. Editar e remover gravam na hora.</div>
+    ${fil.length?fil.map(linha).join(''):'<div style="color:#64748b;font-size:12px">Nenhuma filial cadastrada ainda.</div>'}
+    <div class="rowsplit" style="margin-top:10px"><div class="field"><label>Incluir filial à mão (CNPJ)</label><input id="novaFilialCnpj" placeholder="00.000.000/0000-00" maxlength="18"></div><button class="btn out sm" type="button" data-act="incluirFilial" style="align-self:flex-end">+ Incluir filial</button></div>
+  </div></div>`;
+}
 /* 14 — filial incluída à mão grava na hora, junto com os meses ABERTOS em que
    a parte dela precisou sair da matriz (Acumulador/EFD importados quando o
    CNPJ ainda não era filial). Mês fechado não muda. */
@@ -1603,13 +1631,35 @@ async function incluirFilialDaTela(){
   if(comps.length){ [...new Set(comps.map(c=>c[0]))].forEach(a=>recalcSaldoICMS(e,a)); if(!await persistirCompetencias(e,comps)) return; }
   toast('Filial '+fmtCnpj14(cnpj)+' incluída ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) separado(s) da matriz':''),'ok'); render();
 }
+/* 15 — remover filial com ou sem valores: apaga o ICMS e os PDFs dela nos
+   meses abertos e refaz as somas da matriz. Mês fechado com valor dela trava. */
 async function removerFilialDaTela(cnpj){
   const e=getEmp(); if(!e)return;
-  if(filialTemValor(e.lancamentos,cnpj)){ toast('A filial tem valores lançados e não pode ser removida.','err'); return; }
+  const fechados=mesesFechadosDaFilial(e.lancamentos,cnpj);
+  if(fechados.length){ toast('A filial tem valores em mês fechado ('+rotuloMesesFilial(fechados)+'). Reabra o mês para remover.','err'); return; }
+  const f=(e.filiais||[]).find(x=>x.cnpj===cnpj)||{cnpj};
   collectCadInto();
-  e.filiais=(e.filiais||[]).filter(f=>f.cnpj!==cnpj);
+  confirmModal('Remover filial', 'Remover a filial '+fmtCnpj14(cnpj)+(f.apelido?' ('+f.apelido+')':'')+'?'+(filialTemValor(e.lancamentos,cnpj)?' O ICMS dela e os PDFs importados dela nos meses abertos serão apagados, e faturamento e compras da matriz serão refeitos sem ela.':'')+' Não dá para desfazer.', async ()=>{
+    const r=removerFilial(e.filiais, e.lancamentos, cnpj); if(r.erro){ toast(r.erro,'err'); return; }
+    e.filiais=r.filiais; if(state.cadEstabIcms===cnpj) state.cadEstabIcms=''; if(state.editFilial===cnpj) state.editFilial=null;
+    if(!await persistirEmpresa(e)) return;
+    const comps=r.alteradas.map(k=>{ const c=compDeChave(k); return [c.ano,c.mes]; });
+    if(comps.length){ [...new Set(comps.map(c=>c[0]))].forEach(a=>recalcSaldoICMS(e,a)); if(!await persistirCompetencias(e,comps)) return; }
+    toast('Filial '+fmtCnpj14(cnpj)+' removida ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) refeito(s)':''),'ok'); render();
+  });
+}
+/* 15 — editar filial: nome sempre; CNPJ só sem PDF importado e sem valor em mês fechado. */
+function editarFilialDaTela(cnpj){ collectCadInto(); state.editFilial=cnpj; render(); const c=$('#editFilApelido'); if(c)c.focus(); }
+function cancelarEdicaoFilial(){ state.editFilial=null; render(); }
+async function salvarEdicaoFilialDaTela(cnpjAtual){
+  const e=getEmp(); if(!e)return; const cc=$('#editFilCnpj'), cn=$('#editFilApelido');
+  const novo={cnpj:cc?cc.value:cnpjAtual, apelido:cn?cn.value:''};
+  collectCadInto();
+  const r=editarFilial(e.cnpj, e.filiais, e.lancamentos, cnpjAtual, novo); if(r.erro){ toast(r.erro,'err'); return; }
+  const cnpjNovo=normCnpj(novo.cnpj); e.filiais=r.filiais; if(state.cadEstabIcms===cnpjAtual) state.cadEstabIcms=cnpjNovo;
   if(!await persistirEmpresa(e)) return;
-  toast('Filial '+fmtCnpj14(cnpj)+' removida ✓','ok'); render();
+  if(r.alteradas.length && !await persistirCompetencias(e, r.alteradas.map(k=>{ const c=compDeChave(k); return [c.ano,c.mes]; }))) return;
+  state.editFilial=null; toast('Filial '+fmtCnpj14(cnpjNovo)+' atualizada ✓','ok'); render();
 }
 function addSocio(){ markDirty(); collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
 function rmSocio(i){ markDirty(); collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }

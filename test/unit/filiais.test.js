@@ -141,6 +141,69 @@ test('14/15: filial à mão separa só o ICMS dela nos meses abertos já importa
   assert.equal(lancs['2026-06'].icmsDebito, 140, 'mês fechado não muda');
 });
 
+/* ---------- FASE 15 — Cadastro: implantação, editar e remover filial ---------- */
+
+test('15: implantação da filial no Cadastro semeia a competência; o digitado no Lançamento vence', () => {
+  const lanc = () => ({ '2026-08': { icmsFiliais: { [FILIAL]: { creditoICMSmes: 100, icmsDebito: 50 } } } });
+  const e = { filiais: [{ cnpj: FILIAL, icmsImplantValor: 300, icmsImplantComp: '2026-08' }], lancamentos: lanc() };
+  assert.equal(m.apurarICMSFilialEmpresa(e, 2026, FILIAL)[7].saldoAnt, 300);
+  assert.equal(m.apurarICMSFilialEmpresa(e, 2026, FILIAL)[7].transportar, 350);
+  e.lancamentos['2026-08'].icmsFiliais[FILIAL].icmsSaldoInicial = 20;
+  assert.equal(m.apurarICMSFilialEmpresa(e, 2026, FILIAL)[7].saldoAnt, 20, 'digitado no mês vence');
+  const outra = { filiais: [{ cnpj: '11222333000343', icmsImplantValor: 999, icmsImplantComp: '2026-08' }], lancamentos: lanc() };
+  assert.equal(m.apurarICMSFilialEmpresa(outra, 2026, FILIAL)[7].saldoAnt, 0, 'implantação é de cada filial');
+});
+
+test('15: editar filial — nome sempre; CNPJ novo leva os valores digitados dos meses abertos', () => {
+  const NOVO = '11222333000343';
+  const lancs = {
+    '2026-07': { icmsFiliais: { [FILIAL]: { outrosCreditosICMS: 9 } } },
+    '2026-06': { icmsFiliais: { [FILIAL]: { outrosCreditosICMS: 0 } }, fechamento: fechado() },
+  };
+  const so = m.editarFilial(MATRIZ, [{ cnpj: FILIAL, apelido: 'A' }], lancs, FILIAL, { cnpj: FILIAL, apelido: ' Loja 2 ' });
+  assert.deepEqual(plano(so), { filiais: [{ cnpj: FILIAL, apelido: 'Loja 2' }], alteradas: [] });
+  const r = m.editarFilial(MATRIZ, [{ cnpj: FILIAL, apelido: 'A', icmsImplantValor: 5 }], lancs, FILIAL, { cnpj: '11.222.333/0003-43', apelido: 'B' });
+  assert.deepEqual(plano(r), { filiais: [{ cnpj: NOVO, apelido: 'B', icmsImplantValor: 5 }], alteradas: ['2026-07'] });
+  assert.deepEqual(plano(lancs['2026-07'].icmsFiliais), { [NOVO]: { outrosCreditosICMS: 9 } });
+  assert.ok(lancs['2026-06'].icmsFiliais[FILIAL], 'mês fechado não muda');
+});
+
+test('15: editar CNPJ da filial trava com PDF importado, mês fechado com valor ou CNPJ inválido', () => {
+  const lista = [{ cnpj: FILIAL, apelido: '' }];
+  const comPdf = { '2026-07': { grupo: { acumulador: { [FILIAL]: { icmsDebito: 1 } } } } };
+  assert.match(m.editarFilial(MATRIZ, lista, comPdf, FILIAL, { cnpj: '11222333000343' }).erro, /PDF importado/);
+  const fechadoComValor = { '2026-06': { icmsFiliais: { [FILIAL]: { outrosCreditosICMS: 3 } }, fechamento: fechado() } };
+  assert.match(m.editarFilial(MATRIZ, lista, fechadoComValor, FILIAL, { cnpj: '11222333000343' }).erro, /06\/2026/);
+  assert.match(m.editarFilial(MATRIZ, lista, {}, FILIAL, { cnpj: '11222333000399' }).erro, /inválido/);
+  assert.match(m.editarFilial(MATRIZ, lista, {}, FILIAL, { cnpj: MATRIZ }).erro, /própria empresa/);
+  assert.equal(m.editarFilial(MATRIZ, lista, comPdf, FILIAL, { cnpj: FILIAL, apelido: 'ok' }).erro, undefined, 'só o nome passa');
+});
+
+test('15: remover filial apaga o ICMS e a importação dela nos meses abertos e refaz as somas da matriz', () => {
+  const lancs = {
+    '2026-07': {
+      receita: 1400, icmsDebito: 100, creditoPIS: 14,
+      grupo: {
+        acumulador: { [MATRIZ]: { receita: 1000, icmsDebito: 100 }, [FILIAL]: { receita: 400, icmsDebito: 40 } },
+        efdpiscofins: { [MATRIZ]: { creditoPIS: 10 }, [FILIAL]: { creditoPIS: 4 } },
+      },
+      icmsFiliais: { [FILIAL]: { icmsDebito: 40 } },
+    },
+    '2026-05': { icmsDebito: 5 },
+  };
+  const r = m.removerFilial([{ cnpj: FILIAL, apelido: 'x' }], lancs, FILIAL);
+  assert.deepEqual(plano(r), { filiais: [], alteradas: ['2026-07'] });
+  const l = lancs['2026-07'];
+  assert.deepEqual(plano([l.receita, l.icmsDebito, l.creditoPIS]), [1000, 100, 10]);
+  assert.deepEqual(plano(l.icmsFiliais), {});
+  assert.deepEqual(Object.keys(l.grupo.acumulador), [MATRIZ]);
+});
+
+test('15: remover filial trava com valor dela em mês fechado', () => {
+  const lancs = { '2026-06': { grupo: { acumulador: { [FILIAL]: { icmsDebito: 1 } } }, fechamento: fechado() } };
+  assert.match(m.removerFilial([{ cnpj: FILIAL }], lancs, FILIAL).erro, /mês fechado \(06\/2026\)/);
+});
+
 test('14: filial só sai do Cadastro sem nenhum valor, digitado ou importado', () => {
   assert.equal(m.filialTemValor({ '2026-07': { icmsFiliais: { [FILIAL]: { creditoPIS: 0 } } } }, FILIAL), false);
   assert.equal(m.filialTemValor({ '2026-07': { icmsFiliais: { [FILIAL]: { debitoIPI: 1 } } } }, FILIAL), true);

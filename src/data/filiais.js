@@ -88,9 +88,17 @@ function leitorIcmsFilial(cnpj) {
   };
 }
 
-/** Cadeia de ICMS de UMA filial. Saída do motor: [{mes, saldoAnt, credito, debito, recolher, transportar, temApur}] */
+/** Cadeia de ICMS de UMA filial. Saída do motor: [{mes, saldoAnt, credito, debito, recolher, transportar, temApur}]
+    FASE 15 — a implantação do Cadastro (`filiais[i].icmsImplantValor/Comp`) semeia a competência
+    informada; o saldo credor inicial digitado no Lançamento daquele mês vence a implantação. */
 function apurarICMSFilialEmpresa(e, ano, cnpj) {
-  return apurarSaldoEmpresa((e && e.lancamentos) || {}, ano, {}, leitorIcmsFilial(digitosCnpj(cnpj)));
+  const d = digitosCnpj(cnpj);
+  const lancs = (e && e.lancamentos) || {};
+  const f = ((e && e.filiais) || []).find((x) => x && x.cnpj === d) || {};
+  const lImp = f.icmsImplantComp && lancs[f.icmsImplantComp];
+  const digitado = !!(lImp && Number(((lImp.icmsFiliais || {})[d] || {}).icmsSaldoInicial) > 0);
+  const opts = f.icmsImplantComp && !digitado ? { implantComp: f.icmsImplantComp, implantValor: f.icmsImplantValor } : {};
+  return apurarSaldoEmpresa(lancs, ano, opts, leitorIcmsFilial(d));
 }
 
 /* Valor de um campo por estabelecimento: '' = matriz (topo do lançamento),
@@ -148,15 +156,120 @@ function separarFilialNosMesesAbertos(lancamentos, cnpj, cnpjsFiliais) {
   return alteradas;
 }
 
-/* Só dá para remover filial sem nenhum valor — digitado ou importado. */
+/* A filial tem valor neste lançamento — digitado ou importado. */
+function filialNoMes(l, d) {
+  if (!l) return false;
+  const f = l.icmsFiliais && l.icmsFiliais[d];
+  if (f && Object.values(f).some((v) => Number(v))) return true;
+  return Object.values(l.grupo || {}).some((porCnpj) => porCnpj && porCnpj[d]);
+}
+
+/* A filial tem algum valor, digitado ou importado, em qualquer mês. */
 function filialTemValor(lancamentos, cnpj) {
   const d = digitosCnpj(cnpj);
-  return Object.values(lancamentos || {}).some((l) => {
-    if (!l) return false;
-    const f = l.icmsFiliais && l.icmsFiliais[d];
-    if (f && Object.values(f).some((v) => Number(v))) return true;
-    return Object.values(l.grupo || {}).some((porCnpj) => porCnpj && porCnpj[d]);
-  });
+  return Object.values(lancamentos || {}).some((l) => filialNoMes(l, d));
+}
+
+/* ---------- FASE 15 — editar e remover filial no Cadastro ---------- */
+
+/* Chaves 'AAAA-MM' dos meses FECHADOS em que a filial tem valor. */
+function mesesFechadosDaFilial(lancamentos, cnpj) {
+  const d = digitosCnpj(cnpj);
+  return Object.keys(lancamentos || {})
+    .filter((k) => {
+      const l = lancamentos[k];
+      return l && l.fechamento && l.fechamento.fechado && filialNoMes(l, d);
+    })
+    .sort();
+}
+
+/* Algum PDF foi importado com este CNPJ (há foto dele no grupo de importação). */
+function filialTemDocumento(lancamentos, cnpj) {
+  const d = digitosCnpj(cnpj);
+  return Object.values(lancamentos || {}).some(
+    (l) => l && Object.values(l.grupo || {}).some((porCnpj) => porCnpj && porCnpj[d]),
+  );
+}
+
+function rotuloMesesFilial(chaves) {
+  return chaves.map((k) => k.slice(5) + '/' + k.slice(0, 4)).join(', ');
+}
+
+/* Editar filial: o nome sempre; o CNPJ só quando nenhum PDF foi importado com
+   o número atual (o documento prova o CNPJ) e nenhum mês fechado tem valor
+   dela. Os valores digitados nos meses abertos passam para o CNPJ novo.
+   Devolve {erro} ou {filiais, alteradas}. */
+function editarFilial(cnpjEmpresa, filiais, lancamentos, cnpjAtual, novo) {
+  const atual = digitosCnpj(cnpjAtual);
+  const lista = Array.isArray(filiais) ? filiais : [];
+  const idx = lista.findIndex((f) => f && f.cnpj === atual);
+  if (idx < 0) return { erro: 'Filial não encontrada.' };
+  const apelido = String((novo && novo.apelido) || '').trim();
+  if (apelido.length > 200) return { erro: 'O nome da filial pode ter até 200 caracteres.' };
+  const cnpj = digitosCnpj(novo && novo.cnpj);
+  const alteradas = [];
+  if (cnpj !== atual) {
+    const erro = validarFilialManual(cnpjEmpresa, lista.filter((_, i) => i !== idx), cnpj);
+    if (erro) return { erro };
+    if (filialTemDocumento(lancamentos, atual))
+      return { erro: 'Essa filial tem PDF importado com o CNPJ atual, então o CNPJ não pode ser trocado. Se o cadastro está errado, remova a filial.' };
+    const fechados = mesesFechadosDaFilial(lancamentos, atual);
+    if (fechados.length)
+      return { erro: 'A filial tem valores em mês fechado (' + rotuloMesesFilial(fechados) + '). Reabra o mês para trocar o CNPJ.' };
+    for (const [chave, l] of Object.entries(lancamentos || {})) {
+      if (!l || (l.fechamento && l.fechamento.fechado) || !l.icmsFiliais || !l.icmsFiliais[atual]) continue;
+      const mapa = Object.assign({}, l.icmsFiliais);
+      mapa[cnpj] = mapa[atual];
+      delete mapa[atual];
+      l.icmsFiliais = mapa;
+      alteradas.push(chave);
+    }
+  }
+  const nova = lista.slice();
+  nova[idx] = Object.assign({}, lista[idx], { cnpj, apelido });
+  nova.sort((a, b) => String(a.cnpj).localeCompare(String(b.cnpj)));
+  return { filiais: nova, alteradas: alteradas.sort() };
+}
+
+/* Remover filial: apaga o ICMS dela e as importações dela nos meses ABERTOS e
+   refaz as somas da matriz sem ela (faturamento, compras e o que mais o PDF
+   dela somava). Mês fechado com valor dela trava. Devolve {erro} ou
+   {filiais, alteradas}. */
+function removerFilial(filiais, lancamentos, cnpj) {
+  const d = digitosCnpj(cnpj);
+  const fechados = mesesFechadosDaFilial(lancamentos, d);
+  if (fechados.length)
+    return { erro: 'A filial tem valores em mês fechado (' + rotuloMesesFilial(fechados) + '). Reabra o mês para remover.' };
+  const restantes = (Array.isArray(filiais) ? filiais : []).filter((f) => f && f.cnpj !== d);
+  const cnpjsRestantes = restantes.map((f) => f.cnpj);
+  const alteradas = [];
+  for (const [chave, l] of Object.entries(lancamentos || {})) {
+    if (!l || (l.fechamento && l.fechamento.fechado)) continue;
+    const temEntrada = !!(l.icmsFiliais && l.icmsFiliais[d]);
+    const temFoto = Object.values(l.grupo || {}).some((porCnpj) => porCnpj && porCnpj[d]);
+    if (!temEntrada && !temFoto) continue;
+    if (temEntrada) {
+      const mapa = Object.assign({}, l.icmsFiliais);
+      delete mapa[d];
+      l.icmsFiliais = mapa;
+    }
+    if (temFoto) {
+      const grupo = Object.assign({}, l.grupo);
+      for (const tipo of Object.keys(grupo)) {
+        const g = grupo[tipo];
+        if (!g || !g[d]) continue;
+        const campos = Object.keys(g[d]);
+        const resto = Object.assign({}, g);
+        delete resto[d];
+        grupo[tipo] = resto;
+        for (const k of campos) l[k] = Object.values(resto).reduce((s, foto) => s + (Number(foto && foto[k]) || 0), 0);
+        if (tipo === 'acumulador') Object.assign(l, somarDaMatriz(resto, cnpjsRestantes, CAMPOS_ICMS_ESTAB));
+      }
+      l.grupo = grupo;
+    }
+    alteradas.push(chave);
+  }
+  return { filiais: restantes, alteradas: alteradas.sort() };
 }
 
 /* Sem crédito, débito e saldo em nenhum mês do ano. */

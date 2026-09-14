@@ -193,3 +193,15 @@ test('a fixture real do app é aceita', () => {
   const r = validarBackup(d);
   assert.equal(r.ok, true, `validador reprovou backup real: ${r.campo} — ${r.motivo}`);
 });
+
+test('15: implantação de ICMS da filial — número e competência AAAA-MM', () => {
+  const { validarBackup } = novo();
+  const b = bom();
+  b.empresas[0].filiais = [{ cnpj: '11222333000262', apelido: 'Loja', icmsImplantValor: 300, icmsImplantComp: '2026-08' }];
+  assert.equal(validarBackup(b).ok, true);
+  b.empresas[0].filiais[0].icmsImplantComp = '08/2026';
+  assert.equal(validarBackup(b).ok, false);
+  b.empresas[0].filiais[0].icmsImplantComp = '';
+  b.empresas[0].filiais[0].icmsImplantValor = '300';
+  assert.equal(validarBackup(b).ok, false);
+});

@@ -991,7 +991,20 @@
     },
     "15": {
       "titulo": "Filiais só com ICMS separado, DRE único, documentos, máscaras e refresh (pedido de 14/09/2026)",
-      "funcoesAdicionadas": [],
+      "funcoesAdicionadas": [
+        { "nome": "filialNoMes", "motivo": "15 — a filial tem valor (digitado ou importado) num lançamento" },
+        { "nome": "mesesFechadosDaFilial", "motivo": "15 — mês fechado com valor da filial trava editar CNPJ e remover" },
+        { "nome": "filialTemDocumento", "motivo": "15 — PDF importado com o CNPJ da filial trava a troca do CNPJ" },
+        { "nome": "rotuloMesesFilial", "motivo": "15 — lista MM/AAAA nas mensagens de trava" },
+        { "nome": "editarFilial", "motivo": "15 — editar CNPJ e nome da filial, levando os valores digitados" },
+        { "nome": "removerFilial", "motivo": "15 — remover filial com valores, refazendo as somas da matriz" },
+        { "nome": "cardImplantacaoIcms", "motivo": "15 — implantação do saldo credor de ICMS com seletor matriz/filial" },
+        { "nome": "trocarEstabImplantacao", "motivo": "15 — seletor de estabelecimento da implantação de ICMS" },
+        { "nome": "cardFiliais", "motivo": "15 — lista de filiais com editar e remover" },
+        { "nome": "editarFilialDaTela", "motivo": "15 — botão Editar da filial" },
+        { "nome": "cancelarEdicaoFilial", "motivo": "15 — botão Cancelar da edição de filial" },
+        { "nome": "salvarEdicaoFilialDaTela", "motivo": "15 — botão Salvar filial" }
+      ],
       "funcoesAdicionadasRevogadas": [
         { "nome": "leitorIpiFilial", "motivo": "15 — só o ICMS é por filial; o IPI de filial soma na matriz" },
         { "nome": "apurarIPIFilialEmpresa", "motivo": "15 — só o ICMS é por filial; a apuração de IPI é só da matriz" },
