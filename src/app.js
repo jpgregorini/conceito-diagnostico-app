@@ -732,6 +732,7 @@ function viewDemaisLancamento(){
       <div><div class="sechead">PIS</div>${campoMatriz('creditoPIS','CRÉDITO DE PIS')}</div>
       <div><div class="sechead">COFINS</div>${campoMatriz('creditoCOFINS','CRÉDITO DE COFINS')}</div>
     </div>
+    <div class="hint" style="margin-top:10px">CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
     <div class="sechead">IPI</div>
     <div class="grid g4">
       ${campoMatriz('creditoIPI','CRÉDITO DE IPI')}${isReal(e)?campoMatriz('debitoIPI','DÉBITO DE IPI'):''}
@@ -744,7 +745,6 @@ function viewDemaisLancamento(){
       <div class="field"><label>= IPI A TRANSPORTAR</label><input id="drIpiTransp" value="${fmtNum(apIpi.transportar||0)}" readonly style="font-weight:800;color:var(--brand)"></div>
       <div class="field"><label>= IPI A RECOLHER</label><input id="drIpiRecolher" value="${fmtNum(apIpi.recolher||0)}" readonly style="font-weight:800;color:var(--red)"></div>
     </div>`:''}
-    <div class="hint" style="margin-top:10px">CBS a transportar = Crédito de PIS + Crédito de COFINS = <b id="drCbs">${fmtBRL((Number(l.creditoPIS)||0)+(Number(l.creditoCOFINS)||0))}</b>.</div>
     <hr style="border:none;border-top:2px solid #cbd5e1;margin:22px 0 14px">
     ${tituloGrupo('IMPOSTO ESTADUAL — ICMS '+seletorEstab(e,'icms'))}
     <div class="sechead">Créditos e débitos de ICMS (importados do Resumo por Acumulador)</div>
