@@ -3,6 +3,8 @@
 **Pedido em:** 10/09/2026 · **Branch:** `fase-13-regimes` · **Estimativa:** 54–76h
 
 > **Atualizado na fase 14 (11/09/2026).** O escritório pediu ajustes que mudam parte das regras abaixo: PIS, COFINS e IPI passaram a ser por CNPJ no Lucro Real, e a calculadora do Presumido foi trocada pelo Resumo dos Impostos do Domínio. **Onde houver conflito, vale a seção 7.**
+>
+> **Atualizado na fase 15 (14/09/2026).** O escritório voltou atrás: no Lucro Real **só o ICMS é separado por filial**; PIS, COFINS e IPI ficam na matriz, somados. O DRE voltou a ser um só. **Onde houver conflito com a seção 7, vale a seção 8.**
 
 A aba **Demais Regimes** tratava Lucro Presumido e Lucro Real como uma coisa só. A carga tributária era digitada e repartida pelas alíquotas da tabela global. Não havia IPI nem filial. E um ICMS negativo "a transportar" era arrastado para o mês seguinte.
 
@@ -170,7 +172,7 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
 - **Lançamento:** o card de créditos fica dividido. Primeiro os **impostos federais** (PIS, COFINS, IPI com a apuração); depois de uma linha, o **imposto estadual** (ICMS: importados, ajustes e apuração). O Presumido usa o mesmo layout, sem CNPJ e sem apuração de IPI.
 - **Bug corrigido:** "Gerar DRE" no Simples usava o mês do seletor do Presumido/Real (junho virava agosto).
 
-### 7.2 Lucro Real — PIS, COFINS e IPI por CNPJ
+### 7.2 Lucro Real — PIS, COFINS e IPI por CNPJ (desfeito na fase 15, ver §8.1)
 - **O que é por CNPJ:** crédito de PIS, crédito de COFINS e crédito/débito de IPI. A matriz continua nos campos de sempre; a filial guarda os seus em `icmsFiliais[cnpj]` (nome histórico).
 - **Dropdown por imposto:** Matriz, cada filial ou **Ver todas** (soma, só leitura). Só aparece quando a empresa tem filial.
 - **Apuração de IPI por CNPJ**, com cadeia própria e saldo credor inicial da filial. Substitui "IPI só na matriz".
@@ -203,3 +205,84 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
   - o arquivo só com os Calculados dá 32.929,66;
   - o Resumo por Acumulador não é confundido com o relatório.
 - `npm test`, `npm run verify` e lint no baseline. Roteiro com login: `test/roteiro-fase-14.md`.
+
+---
+
+## 8. Fase 15 — ajustes pedidos em 14/09/2026
+
+**Branch:** `fase-15-filiais-icms` · **Estimativa:** 24–33h. Cada decisão abaixo foi confirmada por pergunta em 14/09/2026.
+
+### 8.1 Só o ICMS é separado por filial
+- **Regra do escritório, para esta e as próximas decisões:** no Lucro Real, o único imposto separado entre matriz e filial é o **ICMS**. PIS, COFINS, IPI e ISS aparecem só na matriz, com as filiais somadas.
+- **Desfeito da fase 14:**
+  - seletor de CNPJ de PIS, COFINS e IPI no Lançamento;
+  - apuração de IPI por filial e saldo credor inicial de IPI da filial;
+  - EFD PIS/COFINS de filial indo para a filial (volta a somar na matriz).
+- **Continua:** o seletor do ICMS (Matriz, cada filial, Ver todas) e o bloco de ICMS de cada filial no Painel anual.
+- **Produção (só leitura, 14/09/2026):** nenhuma filial tinha PIS, COFINS ou IPI gravados; nada a migrar. Só a EMPERIAL tem filial, com 1 mês.
+
+### 8.2 DRE único
+- Sai o seletor "CNPJ do DRE" e o DRE de filial.
+- **CRÉDITOS:**
+  - `CRÉDITO DE ICMS - MTZ`: ICMS a transportar da matriz;
+  - `CRÉDITO DE ICMS - <NOME DA FILIAL>`, uma por filial (o CNPJ, se a filial não tiver nome): ICMS a transportar dela no último mês do período;
+  - PIS, COFINS e IPI da empresa.
+- **Sem filial:** a linha continua "CRÉDITO DE ICMS".
+- **ICMS a recolher da filial:** não aparece no DRE.
+- **CBS:** PIS + COFINS da empresa.
+
+### 8.3 Cadastro do Lucro Real
+- **Ordem:** Identificação, Saldo credor de IPI, Saldo credor de ICMS, Filiais.
+- **Implantação do ICMS por estabelecimento:** seletor Matriz / cada filial, com valor e competência (`filiais[i].icmsImplantValor/Comp`). Se o Lançamento da filial tiver saldo credor inicial digitado no mesmo mês, vale o do Lançamento.
+- **Editar filial** (grava na hora):
+  - o nome, sempre;
+  - o CNPJ, só se nenhum PDF foi importado com o número atual e nenhum mês fechado tem valor dela. Os valores digitados nos meses abertos passam para o CNPJ novo.
+- **Remover filial** (com confirmação, grava na hora):
+  - apaga o ICMS e as importações dela nos meses abertos e refaz faturamento, compras e demais somas da matriz sem ela;
+  - mês fechado com valor dela trava a remoção.
+
+### 8.4 Documentos
+- **PDFs de exemplo** (EMPERIAL, 08/2026, fora do repositório):
+  - Resumo por Acumulador da matriz e da filial;
+  - Demonstrativo PIS/COFINS consolidado, no CNPJ da matriz.
+- **Aba Importar PDF:** os três já eram lidos. Conferido com os totais impressos:
+
+  | | Matriz 0001-21 | Filial 0002-02 | PIS/COFINS |
+  |---|---|---|---|
+  | Receita (vendas − devoluções) | 120.568,60 | 445.806,42 | — |
+  | Compras | 334.782,73 | 730.958,90 | — |
+  | Crédito ICMS do mês | 37.943,71 | 102.147,14 | — |
+  | Crédito ICMS rem./devol. | 1.480,62 | 7.195,92 | — |
+  | Débito ICMS (vendas) | 16.318,96 | 54.368,80 | — |
+  | Crédito PIS / COFINS | — | — | 51.991,86 / 239.477,65 |
+
+- **Defeito corrigido no Cadastro:** "Preencher a partir de PDF" só conhecia os documentos lidos pelo texto. O Acumulador caía no leitor de Cartão CNPJ, e o da filial trocava o CNPJ da empresa pelo dela.
+  - Agora o Cadastro usa a mesma leitura posicional da aba Importar PDF (`lerDocumentoPDF`).
+  - Aceita Acumulador (matriz ou filial), Demonstrativo PIS/COFINS e Resumo dos Impostos, um ou vários de uma vez.
+- **"Cadastrar filial por documento"** (card Filiais) recebe o Resumo por Acumulador da filial:
+  - confere a raiz, cadastra a filial e importa o ICMS do mês (faturamento e compras somam na matriz);
+  - com o mês fechado, só cadastra;
+  - PDF da matriz, de outra raiz ou de outro tipo é recusado com mensagem.
+
+### 8.5 Máscaras e refresh
+- **Valor em reais:** os dígitos entram pela direita (`123456` → `1.234,56`), com sinal de menos; valor colado respeita a casa decimal. Vale para todos os campos de valor, capital social e cotas.
+- **Data** `dd/mm/aaaa`: abertura, nascimento e o filtro De/Até da auditoria.
+- **Competência** `mm/aaaa`: implantação de IPI e de ICMS.
+  - O formato gravado não muda: `AAAA-MM` e, na consulta da auditoria, `AAAA-MM-DD`.
+  - Competência incompleta barra o Salvar cadastro.
+- **Refresh visual:** camada "Atualizando…" de 0,5s com a tela redesenhada.
+  - Aparece depois de incluir, editar ou remover filial e depois de gravar documento (Cadastro, filial por documento, Aplicar e lote da aba Importar PDF).
+  - A pré-visualização não pisca.
+
+### 8.6 Verificação
+- **Testes:** `npm test` (187), `npm run verify` e lint no baseline de 2 erros.
+- **App local, sem login**, com a gravação trocada em memória por funções que só anotam o que seria gravado:
+  - os 3 PDFs pelos dois caminhos do Cadastro;
+  - editar com CNPJ inválido;
+  - remover com mês fechado e com mês aberto;
+  - seletor da implantação;
+  - máscaras digitadas;
+  - DRE com MTZ e filial;
+  - camada de refresh.
+- **Roteiro com login:** `test/roteiro-fase-15.md`.
+- **Regras de classificação do Acumulador vistas nos PDFs:** não foram alteradas; ficam em `docs/10-debitos-conhecidos.md`.

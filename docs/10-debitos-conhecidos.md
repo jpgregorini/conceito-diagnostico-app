@@ -106,7 +106,7 @@ Escolhemos o primeiro por ser o único que não inventa história. Os outros doi
 
 ### 1.8 — Folha e Comparativo de filial sobrescrevem a matriz `[achado na fase 13]`
 
-**O que acontece.** O Resumo por Acumulador e o EFD de uma filial são somados à matriz (no Lucro Real, desde a fase 14, o ICMS, o PIS/COFINS e o IPI da filial ficam na filial; faturamento e compras seguem somados). A **Folha** e o **Comparativo** de uma filial **substituem** o valor da matriz naquele mês: importar a folha da filial depois da folha da matriz apaga a folha da matriz.
+**O que acontece.** O Resumo por Acumulador e o EFD de uma filial são somados à matriz (no Lucro Real, desde a fase 15, só o ICMS da filial fica na filial; faturamento, compras, PIS/COFINS e IPI seguem somados). A **Folha** e o **Comparativo** de uma filial **substituem** o valor da matriz naquele mês: importar a folha da filial depois da folha da matriz apaga a folha da matriz.
 
 **Por que não corrigimos.** Não fazia parte do pedido da fase 13, e mudar a regra muda número (a folha e as compras do mês).
 
@@ -131,6 +131,20 @@ A fase 13 aplica a LC 224 pelo acumulado do ano, que é a parte obrigatória da 
 **O que acontece.** O fim de trimestre só fecha com os meses anteriores fechados, mas a trava está na tela, não no banco. Quem chamasse a função de fechamento pelo console passaria. É o mesmo nível de proteção da cadeia de ICMS, que também é só da tela.
 
 **Custo para levar ao servidor.** 2-3h, com migration testada no banco local.
+
+### 1.11 — Três casos de classificação do Resumo por Acumulador `[achado na fase 15]`
+
+**O que acontece.** Conferido com os PDFs da EMPERIAL de 08/2026:
+
+| Caso | Como o app classifica | Efeito no PDF de exemplo |
+|---|---|---|
+| CFOP 1653 (combustível para consumo final) | compra, porque a descrição tem "COMPRA" | R$ 200,00 a mais em compras da filial |
+| CFOP 1907 (retorno de depósito fechado) e 1949 (outra entrada) | "crédito de ICMS rem./devol." | R$ 5.803,08 de ICMS nessa linha, na filial |
+| Documento fiscal cancelado com ICMS | fica de fora | R$ 10,71 de ICMS impresso no total de entradas da filial não entra no crédito |
+
+**Por que não corrigimos.** É regra contábil: quem decide é o escritório, e mudar a classificação muda número de mês já importado.
+
+**Custo estimado.** 2-3h (classificação por CFOP e teste com os PDFs).
 
 ---
 
@@ -335,6 +349,7 @@ O plano da fase 08 previa Sentry no frontend, para capturar o erro que a equipe 
 | 2.3 CSP (medida na fase 08) | Médio | 12-16h |
 | ~~1.5 Matriz e filial~~ | — | **resolvido para o Lucro Real na fase 13** |
 | 1.8 Folha/Comparativo de filial sobrescrevem a matriz | Médio | 2-3h |
+| 1.11 Acumulador: combustível como compra, retorno/outras entradas em rem./devol., cancelado com ICMS | Baixo | 2-3h |
 | ~~1.9 LC 224: dedução opcional, § 9º e 2026~~ | — | **deixou de existir na fase 14** (impostos do Domínio) |
 | ~~1.10 Trava do trimestre do Presumido só na tela~~ | — | **deixou de existir na fase 14** |
 | 3.1 Monolito residual | Baixo | 20-30h |
