@@ -160,6 +160,11 @@ function fmtPct(n){ n=Number(n)||0; return (n*100).toLocaleString('pt-BR',{minim
 function fmtK(n){ n=Number(n)||0; const a=Math.abs(n); if(a>=1e6)return (n/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})+'M'; if(a>=1000)return (n/1000).toLocaleString('pt-BR',{maximumFractionDigits:0})+'k'; return n.toLocaleString('pt-BR',{maximumFractionDigits:0}); }
 function parseNum(v){ if(typeof v==='number')return v; if(!v)return 0; return Number(String(v).replace(/[R$\s.]/g,'').replace(',','.'))||0; }
 function toast(msg,type){ const t=$('#toast'); t.textContent=msg; t.className='toast show '+(type||''); setTimeout(()=>t.className='toast',2800); }
+/* 15 — "refresh" visual depois de gravar filial ou documento: uma camada rápida sobre a tela, sem
+   recarregar o navegador (não perde o que está digitado). `atualizarTela` também redesenha. */
+let refreshTimer=null;
+function piscarAtualizacao(){ const o=$('#refreshFlash'); if(!o)return; o.hidden=false; clearTimeout(refreshTimer); refreshTimer=setTimeout(()=>{ o.hidden=true; },500); }
+function atualizarTela(){ render(); piscarAtualizacao(); }
 function getEmp(){ return db.empresas.find(e=>e.id===state.empId); }
 /* --------- 2.5: state.empId órfão não pode deixar a tela em branco ---------
  * getEmp() devolve undefined quando state.empId aponta para empresa que não
@@ -1644,7 +1649,7 @@ async function incluirFilialDaTela(){
   const comps=separarFilialNosMesesAbertos(e.lancamentos, cnpj, e.filiais.map(f=>f.cnpj)).map(k=>{ const c=compDeChave(k); return [c.ano,c.mes]; });
   if(!await persistirEmpresa(e)) return;
   if(comps.length){ [...new Set(comps.map(c=>c[0]))].forEach(a=>recalcSaldoICMS(e,a)); if(!await persistirCompetencias(e,comps)) return; }
-  toast('Filial '+fmtCnpj14(cnpj)+' incluída ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) separado(s) da matriz':''),'ok'); render();
+  toast('Filial '+fmtCnpj14(cnpj)+' incluída ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) separado(s) da matriz':''),'ok'); atualizarTela();
 }
 /* 15 — remover filial com ou sem valores: apaga o ICMS e os PDFs dela nos
    meses abertos e refaz as somas da matriz. Mês fechado com valor dela trava. */
@@ -1660,7 +1665,7 @@ async function removerFilialDaTela(cnpj){
     if(!await persistirEmpresa(e)) return;
     const comps=r.alteradas.map(k=>{ const c=compDeChave(k); return [c.ano,c.mes]; });
     if(comps.length){ [...new Set(comps.map(c=>c[0]))].forEach(a=>recalcSaldoICMS(e,a)); if(!await persistirCompetencias(e,comps)) return; }
-    toast('Filial '+fmtCnpj14(cnpj)+' removida ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) refeito(s)':''),'ok'); render();
+    toast('Filial '+fmtCnpj14(cnpj)+' removida ✓'+(comps.length?' — '+comps.length+' mês(es) aberto(s) refeito(s)':''),'ok'); atualizarTela();
   });
 }
 /* 15 — editar filial: nome sempre; CNPJ só sem PDF importado e sem valor em mês fechado. */
@@ -1674,7 +1679,7 @@ async function salvarEdicaoFilialDaTela(cnpjAtual){
   const cnpjNovo=normCnpj(novo.cnpj); e.filiais=r.filiais; if(state.cadEstabIcms===cnpjAtual) state.cadEstabIcms=cnpjNovo;
   if(!await persistirEmpresa(e)) return;
   if(r.alteradas.length && !await persistirCompetencias(e, r.alteradas.map(k=>{ const c=compDeChave(k); return [c.ano,c.mes]; }))) return;
-  state.editFilial=null; toast('Filial '+fmtCnpj14(cnpjNovo)+' atualizada ✓','ok'); render();
+  state.editFilial=null; toast('Filial '+fmtCnpj14(cnpjNovo)+' atualizada ✓','ok'); atualizarTela();
 }
 function addSocio(){ markDirty(); collectCadInto(); const e=getEmp(); if(!e.socios)e.socios=[]; e.socios.push({}); render(); }
 function rmSocio(i){ markDirty(); collectCadInto(); const e=getEmp(); e.socios.splice(i,1); render(); }
@@ -1813,7 +1818,7 @@ async function cadastrarFilialPorDocumento(f){
   if(importou && !await persistirLancamento(e,o.ano,o.mes)) return;
   const per=MESES[o.mes]+'/'+o.ano;
   const msg='Filial '+fmtCnpj14(cnpj)+(nova?' cadastrada':' já estava cadastrada')+(importou?' — ICMS de '+per+' importado ✓':' — '+per+' está FECHADO, o ICMS não foi importado');
-  toast(msg, importou?'ok':'err'); render();
+  toast(msg, importou?'ok':'err'); atualizarTela();
   const s2=$('#docFilialStatus'); if(s2) s2.innerHTML='<span style="color:'+(importou?'#0f766e':'#b45309')+';font-weight:600">'+esc(msg)+'</span>';
 }
 async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]); if(files.length<2)return;
@@ -1825,7 +1830,7 @@ async function readCadPDFs(files){ files=[...files]; await readCadPDF(files[0]);
       if(o && o.mes!=null && (!o.cnpj || !normCnpj(e.cnpj) || normCnpj(e.cnpj)===normCnpj(o.cnpj) || (doGrupo && cnpjRaiz(e.cnpj)===cnpjRaiz(o.cnpj)))){ const r=applyDocMes(e,o); if(!(r&&r.bloqueado)){ (o.tipo==='resumoimpostos'?o.competencias.map(c=>[c.ano,c.mes]):[[o.ano,o.mes]]).forEach(c=>comps.push(c)); extra++; } }
     }catch(err){ console.error('PDF em lote', err); } }
   if((e.filiais||[]).length!==nFil && !await persistirEmpresa(e)) return;   // filial nova antes dos meses
-  if(extra){ if(!await persistirCompetencias(e,comps)) return; render(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} documento(s) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' documento(s) importado(s) ✓','ok'); } }
+  if(extra){ if(!await persistirCompetencias(e,comps)) return; atualizarTela(); const s=$('#cadPdfStatus'); if(s)s.innerHTML+=`<div style="color:#0f766e;margin-top:6px">✓ +${extra} documento(s) importado(s) dos demais PDFs.</div>`; toast('+'+extra+' documento(s) importado(s) ✓','ok'); } }
 async function readCadPDF(f){
   const st=$('#cadPdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet). Preencha manualmente.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
@@ -1845,7 +1850,7 @@ async function readCadPDF(f){
       if(pg.mes!=null && !bloqueado){ state.ano=pg.ano; state.mes=pg.mes; }
       if(!await persistirEmpresa(alvo)) return;
       if(compsDoc.length && !bloqueado && !await persistirCompetencias(alvo,compsDoc)) return;
-      renderEmpList(); setTop(alvo); render();
+      renderEmpList(); setTop(alvo); atualizarTela();
       const st2=$('#cadPdfStatus');
       if(bloqueado){ const motivo=bloq.motivo==='fechado'?(MESES[pg.mes]+'/'+pg.ano+' está FECHADO — reabra para atualizar'):bloq.motivo==='cnpj'?('o CNPJ '+pg.cnpj+' é de raiz diferente da empresa'):bloq.motivo==='regime'?'o Resumo dos Impostos só vale para empresas do Lucro Presumido':'cadastre o CNPJ da empresa antes de importar';
         if(st2)st2.innerHTML=`<div style="color:#dc2626;font-weight:600">⛔ ${esc(pg.tipoNome)} reconhecido, mas o mês não foi importado: ${esc(motivo)}.</div>`;
@@ -2310,7 +2315,7 @@ async function handlePDFLote(files){
   if(!await persistirCompetencias(e,comps)) return;
   $('#candBox').innerHTML='<div style="color:#0f766e;font-weight:600">Importação em lote concluída</div>'; $('#candActions').style.display='none';
   st.innerHTML='<b>'+files.length+' arquivo(s):</b><br>'+res.join('<br>')+'<div style="margin-top:8px"><button class="btn success sm" onclick="setView(\'painel\')">Ver painel</button> <button class="btn out sm" onclick="setView(\'anual\')">Ver painel anual</button></div>';
-  toast('Lote importado ✓','ok');
+  toast('Lote importado ✓','ok'); piscarAtualizacao();
 }
 async function handlePDF(f){ const st=$('#pdfStatus'); if(!window.pdfjsLib){ st.innerHTML='<span style="color:#dc2626">Leitor de PDF não carregou (sem internet?). Use a aba Lançamento.</span>'; return; }
   st.textContent='Lendo "'+f.name+'"...';
@@ -2360,7 +2365,7 @@ async function applyDoc(){ const e=getEmp(); if(!pgPending)return; if(pgPending.
   if((e.filiais||[]).length!==nFil && !await persistirEmpresa(e)) return;   // 13.E — a filial nova nasce no cadastro antes do lançamento
   if(pgPending.tipo==='resumoimpostos'){ if(!await persistirCompetencias(e,pgPending.competencias.map(c=>[c.ano,c.mes]))) return; }   // 14 — pode ser mais de um mês
   else if(!await persistirLancamento(e,pgPending.ano,pgPending.mes)) return;
-  toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+(isReal(e)?' aplicada a ':' somada a '):'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); }
+  toast((somou?'➕ Filial '+cnpjFilial(pgPending.cnpj)+(isReal(e)?' aplicada a ':' somada a '):'Aplicado a ')+MESES[pgPending.mes]+'/'+pgPending.ano+' ✓','ok'); pgPending=null; setView('painel'); piscarAtualizacao(); }
 function extractCandidates(text){ const norm=text.replace(/\s+/g,' '); const re=/(?:R\$\s*)?(\d{1,3}(?:\.\d{3})*,\d{2})/g; const seen=new Map(); let m; while((m=re.exec(norm))){ const raw=m[1],val=parseNum(raw); if(val<=0)continue; const ctx=norm.slice(Math.max(0,m.index-45),m.index).replace(/R\$/g,'').trim(); if(!seen.has(raw))seen.set(raw,{val,raw,ctx,guess:guessTarget(ctx)}); } pdfCandidates=[...seen.values()].sort((a,b)=>b.val-a.val).slice(0,40); renderCandidates(); }
 function guessTarget(ctx){ const c=ctx.toLowerCase();
   if(/al[ií]quota/.test(c))return 'aliquotaSimplesInf'; if(/rbt\s*12|receita bruta.*12|acumulad/.test(c))return 'rbt12';
