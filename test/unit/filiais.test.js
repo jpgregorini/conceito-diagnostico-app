@@ -93,24 +93,17 @@ test('filiais e icmsFiliais vão e voltam pelo mapper', () => {
 
 /* ---------- FASE 14 — PIS, COFINS e IPI por estabelecimento ---------- */
 
-test('14: valor por estabelecimento — matriz, filial e "Ver todas"', () => {
-  const l = { creditoPIS: 100, icmsFiliais: { [FILIAL]: { creditoPIS: 40 } } };
-  assert.equal(m.valorEstab(l, '', 'creditoPIS', [FILIAL]), 100);
-  assert.equal(m.valorEstab(l, FILIAL, 'creditoPIS', [FILIAL]), 40);
-  assert.equal(m.valorEstab(l, '*', 'creditoPIS', [FILIAL]), 140);
-  assert.equal(m.valorEstab(l, '*', 'creditoPIS', []), 100, 'sem filial cadastrada, todas = matriz');
+test('14: valor de ICMS por estabelecimento — matriz, filial e "Ver todas"', () => {
+  const l = { creditoICMSmes: 100, icmsFiliais: { [FILIAL]: { creditoICMSmes: 40 } } };
+  assert.equal(m.valorEstab(l, '', 'creditoICMSmes', [FILIAL]), 100);
+  assert.equal(m.valorEstab(l, FILIAL, 'creditoICMSmes', [FILIAL]), 40);
+  assert.equal(m.valorEstab(l, '*', 'creditoICMSmes', [FILIAL]), 140);
+  assert.equal(m.valorEstab(l, '*', 'creditoICMSmes', []), 100, 'sem filial cadastrada, todas = matriz');
 });
 
-test('14: IPI da filial tem cadeia própria, com saldo credor inicial', () => {
-  const e = {
-    lancamentos: {
-      '2026-08': { creditoIPI: 999, icmsFiliais: { [FILIAL]: { ipiSaldoInicial: 300, creditoIPI: 100, debitoIPI: 150 } }, fechamento: fechado() },
-      '2026-09': { icmsFiliais: { [FILIAL]: { debitoIPI: 400 } } },
-    },
-  };
-  const r = m.apurarIPIFilialEmpresa(e, 2026, FILIAL);
-  assert.deepEqual(plano([r[7].saldoAnt, r[7].transportar, r[7].recolher]), [300, 250, 0]);
-  assert.deepEqual(plano([r[8].saldoAnt, r[8].recolher]), [250, 150], 'o crédito da matriz não entra na filial');
+test('15: IPI de filial não tem mais apuração própria', () => {
+  assert.equal(m.apurarIPIFilialEmpresa, undefined);
+  assert.equal(m.CAMPOS_PISCOFINS_ESTAB, undefined);
 });
 
 test('14: "Ver todas" soma as apurações mês a mês', () => {
@@ -130,7 +123,7 @@ test('14: filial à mão — CNPJ válido, mesma raiz, nem a matriz nem repetida
   assert.match(m.validarFilialManual('', [], FILIAL), /CNPJ da empresa/);
 });
 
-test('14: filial à mão separa a parte dela nos meses abertos já importados; fechado não muda', () => {
+test('14/15: filial à mão separa só o ICMS dela nos meses abertos já importados; fechado não muda', () => {
   const grupo = () => ({
     acumulador: { [MATRIZ]: { icmsDebito: 100, receita: 1000 }, [FILIAL]: { icmsDebito: 40, receita: 400 } },
     efdpiscofins: { [MATRIZ]: { creditoPIS: 10 }, [FILIAL]: { creditoPIS: 4 } },
@@ -142,8 +135,9 @@ test('14: filial à mão separa a parte dela nos meses abertos já importados; f
   };
   assert.deepEqual(plano(m.separarFilialNosMesesAbertos(lancs, FILIAL, [FILIAL])), ['2026-07']);
   const l = lancs['2026-07'];
-  assert.deepEqual(plano([l.icmsDebito, l.creditoPIS, l.receita]), [100, 10, 1400], 'faturamento segue somado');
-  assert.deepEqual(plano([l.icmsFiliais[FILIAL].icmsDebito, l.icmsFiliais[FILIAL].creditoPIS]), [40, 4]);
+  assert.deepEqual(plano([l.icmsDebito, l.creditoPIS, l.receita]), [100, 14, 1400], 'faturamento e PIS seguem somados na matriz');
+  assert.equal(l.icmsFiliais[FILIAL].icmsDebito, 40);
+  assert.equal(l.icmsFiliais[FILIAL].creditoPIS, undefined, 'PIS não vai para a filial');
   assert.equal(lancs['2026-06'].icmsDebito, 140, 'mês fechado não muda');
 });
 

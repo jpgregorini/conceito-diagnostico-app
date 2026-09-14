@@ -50,9 +50,8 @@ const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navD
 const G_DATA_FILIAIS = ro([
   'CAMPOS_ICMS_ESTAB', 'digitosCnpj', 'classificarCnpjDoc', 'garantirFilial', 'somarIcmsDaMatriz',
   'registrarIcmsFilial', 'leitorIcmsFilial', 'apurarICMSFilialEmpresa', 'filialSemMovimento',
-  // FASE 14 — PIS, COFINS e IPI por estabelecimento; filial incluída à mão.
-  'CAMPOS_PISCOFINS_ESTAB', 'TODOS_ESTABS', 'somarDaMatriz', 'registrarFotoFilial', 'leitorIpiFilial',
-  'apurarIPIFilialEmpresa', 'valorEstab', 'somarApuracoes', 'validarFilialManual', 'separarFilialNosMesesAbertos',
+  // FASE 14 — "Ver todas" e filial incluída à mão (fase 15: só o ICMS é por filial).
+  'TODOS_ESTABS', 'somarDaMatriz', 'registrarFotoFilial', 'valorEstab', 'somarApuracoes', 'validarFilialManual', 'separarFilialNosMesesAbertos',
   'filialTemValor',
 ]);
 // FASE 14 — Lucro Presumido: Resumo dos Impostos do Domínio (substituiu a calculadora da fase 13).

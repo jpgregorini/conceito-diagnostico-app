@@ -18,11 +18,9 @@
 
 const CAMPOS_ICMS_ESTAB = ['creditoICMSmes', 'creditoIcmsRemDevol', 'icmsDebito', 'icmsDebitoRemessas'];
 
-/* FASE 14 — PIS, COFINS e IPI também passaram a ser por estabelecimento
-   (a apuração de IPI por CNPJ, igual ao ICMS). A matriz continua nos campos
-   do topo do lançamento; a filial guarda os seus em `icmsFiliais[cnpj]`.
-   O nome é histórico (13.E) e ficou para não mexer em backup nem em dado. */
-const CAMPOS_PISCOFINS_ESTAB = ['creditoPIS', 'creditoCOFINS'];
+/* FASE 14 — "Ver todas" do seletor de CNPJ do ICMS. A fase 14 também separou
+   PIS, COFINS e IPI por estabelecimento; a fase 15 (14/09/2026) desfez isso
+   por decisão do escritório: só o ICMS é por filial, o resto soma na matriz. */
 const TODOS_ESTABS = '*';
 
 function digitosCnpj(s) {
@@ -95,20 +93,6 @@ function apurarICMSFilialEmpresa(e, ano, cnpj) {
   return apurarSaldoEmpresa((e && e.lancamentos) || {}, ano, {}, leitorIcmsFilial(digitosCnpj(cnpj)));
 }
 
-function leitorIpiFilial(cnpj) {
-  const f = (l) => (l.icmsFiliais && l.icmsFiliais[cnpj]) || {};
-  return {
-    credito: (l) => Number(f(l).creditoIPI) || 0,
-    debito: (l) => Number(f(l).debitoIPI) || 0,
-    saldoInicial: (l) => f(l).ipiSaldoInicial,
-  };
-}
-
-/** Cadeia de IPI de UMA filial (fase 14). Mesma saída do motor. */
-function apurarIPIFilialEmpresa(e, ano, cnpj) {
-  return apurarSaldoEmpresa((e && e.lancamentos) || {}, ano, {}, leitorIpiFilial(digitosCnpj(cnpj)));
-}
-
 /* Valor de um campo por estabelecimento: '' = matriz (topo do lançamento),
    CNPJ = filial, TODOS_ESTABS = matriz + todas as filiais. */
 function valorEstab(lanc, est, campo, cnpjsFiliais) {
@@ -146,27 +130,19 @@ function validarFilialManual(cnpjEmpresa, filiais, cnpjDigitado) {
   return '';
 }
 
-/* Filial incluída à mão: nos meses ABERTOS que já têm Acumulador ou EFD
-   desse CNPJ (importados quando ele ainda não era filial, e por isso somados
-   na matriz) a parte dele é separada. Mês fechado não muda. `cnpjsFiliais`
-   já inclui a filial nova. Devolve as chaves 'AAAA-MM' alteradas. */
+/* Filial incluída à mão: nos meses ABERTOS que já têm Acumulador desse CNPJ
+   (importado quando ele ainda não era filial, e por isso somado na matriz) o
+   ICMS dele é separado. Mês fechado não muda. `cnpjsFiliais` já inclui a
+   filial nova. Devolve as chaves 'AAAA-MM' alteradas. */
 function separarFilialNosMesesAbertos(lancamentos, cnpj, cnpjsFiliais) {
   const d = digitosCnpj(cnpj);
   const alteradas = [];
   for (const [chave, l] of Object.entries(lancamentos || {})) {
     if (!l || (l.fechamento && l.fechamento.fechado)) continue;
-    const g = l.grupo || {};
-    const acum = g.acumulador && g.acumulador[d];
-    const efd = g.efdpiscofins && g.efdpiscofins[d];
-    if (!acum && !efd) continue;
-    if (acum) {
-      registrarFotoFilial(l, d, acum, CAMPOS_ICMS_ESTAB);
-      Object.assign(l, somarDaMatriz(g.acumulador, cnpjsFiliais, CAMPOS_ICMS_ESTAB));
-    }
-    if (efd) {
-      registrarFotoFilial(l, d, efd, CAMPOS_PISCOFINS_ESTAB);
-      Object.assign(l, somarDaMatriz(g.efdpiscofins, cnpjsFiliais, CAMPOS_PISCOFINS_ESTAB));
-    }
+    const acum = l.grupo && l.grupo.acumulador && l.grupo.acumulador[d];
+    if (!acum) continue;
+    registrarFotoFilial(l, d, acum, CAMPOS_ICMS_ESTAB);
+    Object.assign(l, somarDaMatriz(l.grupo.acumulador, cnpjsFiliais, CAMPOS_ICMS_ESTAB));
     alteradas.push(chave);
   }
   return alteradas;

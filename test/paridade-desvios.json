@@ -988,6 +988,20 @@
       "onclickDelta": 0,
       "onclickMotivo": "",
       "motivo": "Fase 14 — PIS, COFINS e IPI por estabelecimento no Lucro Real, DRE por CNPJ, Lançamento dividido em federais e estadual, e o Presumido passa a usar o Resumo dos Impostos do Domínio no lugar da calculadora. Decisões de 11/09/2026; ver docs/13-lucro-presumido-e-real.md."
+    },
+    "15": {
+      "titulo": "Filiais só com ICMS separado, DRE único, documentos, máscaras e refresh (pedido de 14/09/2026)",
+      "funcoesAdicionadas": [],
+      "funcoesAdicionadasRevogadas": [
+        { "nome": "leitorIpiFilial", "motivo": "15 — só o ICMS é por filial; o IPI de filial soma na matriz" },
+        { "nome": "apurarIPIFilialEmpresa", "motivo": "15 — só o ICMS é por filial; a apuração de IPI é só da matriz" },
+        { "nome": "dreFilialHTML", "motivo": "15 — DRE único: a matriz absorve as filiais" },
+        { "nome": "trocarCnpjDRE", "motivo": "15 — o seletor de CNPJ do DRE saiu com o DRE único" }
+      ],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "onclickMotivo": "",
+      "motivo": "Fase 15 — no Lucro Real só o ICMS é separado por filial; DRE único com crédito de ICMS da matriz e de cada filial; editar, remover e cadastrar filial por documento; máscaras de valor e data; refresh visual. Decisões de 14/09/2026; ver docs/13-lucro-presumido-e-real.md."
     }
   }
 }
