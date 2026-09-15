@@ -481,7 +481,12 @@ function empresasFiltradas(){
   }).sort((a,b)=>String(a.codigo||'zzz').localeCompare(String(b.codigo||'zzz'),'pt',{numeric:true}));
 }
 function responsaveis(){ return [...new Set(db.empresas.map(e=>e.responsavel).filter(Boolean))].sort(); }
-function setFiltro(k,v){ state.filtro[k]=v; render(); }
+function setFiltro(k,v){
+  // render() recria a tela inteira, e o campo de busca junto: sem devolver o foco e o cursor, cada letra digitada tirava o usuário do campo
+  const a=document.activeElement, digitando=!!(a&&a.dataset&&a.dataset.filtro===k), pos=digitando?a.selectionStart:null;
+  state.filtro[k]=v; render();
+  if(digitando){ const i=document.querySelector('[data-filtro="'+k+'"]'); if(i){ i.focus(); try{ i.setSelectionRange(pos,pos); }catch{ /* tipo de campo sem seleção */ } } }
+}
 function viewEmpresas(){
   const list=empresasFiltradas(); const resps=responsaveis(); const f=state.filtro;
   const base=db.empresas.filter(e=>{
@@ -492,8 +497,8 @@ function viewEmpresas(){
   });
   const nAtiv=base.filter(e=>e.ativo!==false).length, nInat=base.filter(e=>e.ativo===false).length, nTot=base.length;
   return `<div class="toolbar">
-    <div class="field grow"><label>Buscar (nome ou CNPJ)</label><div class="search-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input value="${esc(state.filtro.nome)}" oninput="setFiltro('nome',this.value)" placeholder="Buscar empresa..."></div></div>
-    <div class="field"><label>Código</label><input value="${esc(state.filtro.codigo)}" oninput="setFiltro('codigo',this.value)" placeholder="Cód." style="width:110px"></div>
+    <div class="field grow"><label>Buscar (nome ou CNPJ)</label><div class="search-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input value="${esc(state.filtro.nome)}" data-filtro="nome" oninput="setFiltro('nome',this.value)" placeholder="Buscar empresa..."></div></div>
+    <div class="field"><label>Código</label><input value="${esc(state.filtro.codigo)}" data-filtro="codigo" oninput="setFiltro('codigo',this.value)" placeholder="Cód." style="width:110px"></div>
     <div class="field"><label>Responsável</label><select onchange="setFiltro('resp',this.value)"><option value="">Todos</option>${resps.map(r=>`<option ${state.filtro.resp===r?'selected':''}>${esc(r)}</option>`).join('')}</select></div>
     <div class="acts"><button class="btn" onclick="newEmpresa()">+ Nova</button><button class="btn out" onclick="newEmpresaPDF()">📄 Via PDF</button><button class="btn out" onclick="newEmpresaCNPJ()">🔎 Por CNPJ</button></div>
   </div>
