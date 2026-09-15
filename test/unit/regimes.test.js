@@ -42,3 +42,11 @@ test('telas que não são diagnóstico contam como Simples', () => {
   assert.equal(m.regimeDaNavId('diag-demais'), 'simples');
   assert.equal(m.regimeDaNavId(undefined), 'simples');
 });
+
+test('16 — Real e Presumido separam o ICMS das filiais; Simples e MEI não', () => {
+  assert.equal(m.regimeSeparaFiliais({ regimeFiscal: 'Lucro Real' }), true);
+  assert.equal(m.regimeSeparaFiliais({ regimeFiscal: 'Lucro Presumido' }), true);
+  assert.equal(m.regimeSeparaFiliais({ regimeFiscal: 'Simples Nacional' }), false);
+  assert.equal(m.regimeSeparaFiliais({ regimeFiscal: 'MEI' }), false);
+  assert.equal(m.regimeSeparaFiliais(null), false);
+});

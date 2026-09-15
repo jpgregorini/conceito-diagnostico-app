@@ -53,3 +53,11 @@ function regimeDaNavId(nav) {
   if (nav === REGIME_NAV.real) return 'real';
   return 'simples';
 }
+
+/* FASE 16 — Real e Presumido têm filial: ICMS e saldo credor por
+   estabelecimento, Painel anual e DRE com a matriz e cada filial. Até a fase 15
+   só o Real tinha. O IPI continua só no Real. */
+function regimeSeparaFiliais(e) {
+  const r = regimeDaEmpresa(e);
+  return r === 'real' || r === 'presumido';
+}
