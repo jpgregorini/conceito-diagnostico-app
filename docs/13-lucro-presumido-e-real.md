@@ -287,3 +287,35 @@ Recebidos: Resumo por Acumulador de MIANOFIX 06/2026 (Real), VIVI KIDS 08/2026 (
   - camada de refresh.
 - **Roteiro com login:** `test/roteiro-fase-15.md`.
 - **Regras de classificação do Acumulador vistas nos PDFs:** não foram alteradas; ficam em `docs/10-debitos-conhecidos.md`.
+
+---
+
+## 9. Fase 16 — Lucro Presumido com filiais (pedido de 15/09/2026)
+
+**Branch:** `fase-16-presumido-filiais`. **Estimativa:** 6 a 9 horas.
+
+**Pedido dos usuários:** "Lucro presumido tem que ter o mesmo formato do Lucro real, essa questão de separação do ICMS, saldos de ICMS separados no cadastro de empresa e apresentação desses valores no DRE."
+
+### 9.1 Regras confirmadas
+- **Mesmo formato do Real.** Tudo o que a fase 15 fez com filial no Lucro Real passa a valer para o Presumido (regra única: `regimeSeparaFiliais` em `src/data/regimes.js`):
+  - Cadastro: card Filiais e seletor Matriz/Filial na implantação do saldo credor de ICMS;
+  - Lançamento: seletor de estabelecimento no ICMS;
+  - Painel anual: blocos de ICMS da matriz e de cada filial;
+  - DRE: "CRÉDITO DE ICMS - MTZ" e uma linha por filial;
+  - importação do Acumulador de filial, com cadastro automático;
+  - aviso de reabertura com a cadeia de cada filial.
+- **Títulos iguais aos do Real:** "APURAÇÃO DE ICMS - MATRIZ - &lt;CNPJ&gt;" e "ICMS A RECOLHER DO MÊS" (antes, no Presumido: "APURAÇÃO DE ICMS" e "ICMS A RECOLHER").
+- **Só o ICMS separa.** PIS, COFINS, IRPJ, CSLL e ISS continuam da empresa. O Presumido segue sem apuração de IPI.
+- **Resumo dos Impostos é consolidado.** O Domínio gera um relatório da empresa toda:
+  - o de CNPJ de filial é **recusado** nos quatro caminhos de importação;
+  - a linha ICMS em IMPOSTOS do DRE continua sendo a do relatório.
+- **Aviso de divergência do ICMS:** o valor do relatório é comparado com o ICMS a recolher da **matriz somado ao de cada filial**. O total continua usando o do relatório.
+- **Empresa do Presumido sem CNPJ** não importa Acumulador, como no Real.
+
+### 9.2 Dados
+- Produção em 15/09/2026 (só leitura): o Presumido tem 1 empresa (VIVI KIDS), sem filial, com 08/2026 aberto e Acumulador só da matriz. **Nada a migrar.**
+
+### 9.3 Verificação
+- `npm test` (188), `npm run verify` e lint no baseline de 2 erros.
+- App local, sem login, com dados em memória.
+- Roteiro com login: `test/roteiro-fase-16.md`.

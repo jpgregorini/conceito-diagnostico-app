@@ -45,7 +45,7 @@ const G_DATA_ICMS = ro([
   'LEITOR_IPI', 'apurarIPIEmpresa',
 ]);
 // FASE 13 — regime da empresa e da aba (Lucro Presumido × Lucro Real).
-const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navDoRegime', 'regimeDaNavId']);
+const G_DATA_REGIMES = ro(['REGIME_NOME', 'REGIME_NAV', 'regimeDaEmpresa', 'navDoRegime', 'regimeDaNavId', 'regimeSeparaFiliais']);
 // FASE 13 — filiais do Lucro Real (ICMS por estabelecimento).
 const G_DATA_FILIAIS = ro([
   'CAMPOS_ICMS_ESTAB', 'digitosCnpj', 'classificarCnpjDoc', 'garantirFilial', 'somarIcmsDaMatriz',

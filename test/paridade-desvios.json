@@ -1028,6 +1028,17 @@
       "onclickDelta": 0,
       "onclickMotivo": "",
       "motivo": "Fase 15 — no Lucro Real só o ICMS é separado por filial; DRE único com crédito de ICMS da matriz e de cada filial; editar, remover e cadastrar filial por documento; máscaras de valor e data; refresh visual. Decisões de 14/09/2026; ver docs/13-lucro-presumido-e-real.md."
+    },
+    "16": {
+      "titulo": "Lucro Presumido com filiais no mesmo formato do Lucro Real (pedido de 15/09/2026)",
+      "funcoesAdicionadas": [
+        { "nome": "regimeSeparaFiliais", "motivo": "16 — Real e Presumido separam o ICMS por filial; antes só o Real" }
+      ],
+      "funcoesAdicionadasRevogadas": [],
+      "funcoesRemovidas": [],
+      "onclickDelta": 0,
+      "onclickMotivo": "",
+      "motivo": "Fase 16 — o Lucro Presumido ganha filiais como o Lucro Real: cadastro, saldo credor de ICMS por filial, Painel anual, Lançamento e DRE; o Resumo dos Impostos é consolidado e o de filial é recusado. Decisões de 15/09/2026; ver docs/13-lucro-presumido-e-real.md."
     }
   }
 }
